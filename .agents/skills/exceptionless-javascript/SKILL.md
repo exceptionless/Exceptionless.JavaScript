@@ -38,7 +38,7 @@ Read only the references needed for the request. Start with the runtime for setu
 - `markAsCritical()` marks the event critical; `markAsCritical(false)` leaves tags unchanged.
 - `config.serverUrl` also sets `configServerUrl` and `heartbeatServerUrl`; assign custom endpoint overrides after setting `serverUrl`.
 - Use lowercase log levels in new snippets: `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"`, `"fatal"`, `"off"`.
-- For short-lived Node/serverless work, call `await Exceptionless.flush()` (waits up to 10 seconds by default, returns `false` on timeout) or `await Exceptionless.processQueue()` after critical submissions.
+- For short-lived Node/serverless work, call `await Exceptionless.processQueue()` after critical submissions. If a send is already in progress, it waits for that send to finish.
 
 ## Integrator Guidance
 

@@ -164,24 +164,14 @@ describe("ExceptionlessClient lifecycle", () => {
     expect(sessions[0].reference_id).not.toBe(sessions[1].reference_id);
   });
 
-  test("flush reports whether the queue finished in time", async () => {
-    const { client } = createClient();
-    client.config.apiKey = "UNIT_TEST_API_KEY";
-
-    expect(await client.flush(1000)).toBe(true);
-
-    vi.spyOn(client.config.services.queue, "process").mockReturnValue(new Promise(() => {}));
-    expect(await client.flush(10)).toBe(false);
-  });
-
-  test("flush waits for a submission that is already in flight", async () => {
+  test("processQueue waits for a submission that is already in flight", async () => {
     const client = new ExceptionlessClient();
     client.config.apiKey = "UNIT_TEST_API_KEY";
     client.config.updateSettingsWhenIdleInterval = -1;
     const submissionClient = new StubSubmissionClient();
     client.config.services.submissionClient = submissionClient;
     let finishSubmission: () => void = () => {};
-    vi.spyOn(submissionClient, "submitEvents").mockReturnValueOnce(
+    const submitEvents = vi.spyOn(submissionClient, "submitEvents").mockReturnValueOnce(
       new Promise((resolve) => {
         finishSubmission = () => resolve(new Response(202, "", NaN, NaN, undefined));
       })
@@ -192,11 +182,17 @@ describe("ExceptionlessClient lifecycle", () => {
     });
 
     const backgroundRun = client.processQueue();
-    expect(await client.flush(10)).toBe(false);
+    let finished = false;
+    const secondRun = client.processQueue().then(() => {
+      finished = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(finished).toBe(false);
 
     finishSubmission();
-    await backgroundRun;
-    expect(await client.flush(1000)).toBe(true);
+    await Promise.all([backgroundRun, secondRun]);
+    expect(finished).toBe(true);
+    expect(submitEvents).toHaveBeenCalledTimes(1);
   });
 });
 

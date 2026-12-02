@@ -92,25 +92,6 @@ export class ExceptionlessClient {
     await this.config.services.queue.process();
   }
 
-  /**
-   * Sends queued events, waiting at most `timeoutMs`. Use it before a short-lived process,
-   * serverless handler, or test exits.
-   * @returns true when the queue finished processing within the timeout.
-   */
-  public async flush(timeoutMs: number = 10000): Promise<boolean> {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<boolean>((resolve) => {
-      timeoutId = setTimeout(() => resolve(false), timeoutMs);
-      allowProcessToExitWithoutWaitingForTimerOrInterval(timeoutId);
-    });
-
-    try {
-      return await Promise.race([this.processQueue().then(() => true), timeout]);
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }
-
   private updateSettingsTimer(startingUp: boolean = false) {
     this.suspendSettingsTimer();
 

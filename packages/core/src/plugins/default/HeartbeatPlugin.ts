@@ -17,8 +17,7 @@ export class HeartbeatPlugin implements IEventPlugin {
   }
 
   public startup(context: PluginContext): Promise<void> {
-    clearInterval(this._intervalId);
-    this._intervalId = undefined;
+    this.stopHeartbeats();
 
     // Resume heartbeats for the current session (for example, when a hidden tab becomes visible again).
     const { client } = context;
@@ -30,8 +29,7 @@ export class HeartbeatPlugin implements IEventPlugin {
   }
 
   public suspend(): Promise<void> {
-    clearInterval(this._intervalId);
-    this._intervalId = undefined;
+    this.stopHeartbeats();
     return Promise.resolve();
   }
 
@@ -40,8 +38,7 @@ export class HeartbeatPlugin implements IEventPlugin {
       return Promise.resolve();
     }
 
-    clearInterval(this._intervalId);
-    this._intervalId = undefined;
+    this.stopHeartbeats();
 
     const { config } = context.client;
     if (!config.currentSessionIdentifier) {
@@ -61,8 +58,15 @@ export class HeartbeatPlugin implements IEventPlugin {
   }
 
   private startHeartbeats(client: ExceptionlessClient): void {
+    this.stopHeartbeats();
+
     // Heartbeats always go to the session that is current when they fire.
     this._intervalId = setInterval(() => void client.submitSessionHeartbeat(), this._interval);
     allowProcessToExitWithoutWaitingForTimerOrInterval(this._intervalId);
+  }
+
+  private stopHeartbeats(): void {
+    clearInterval(this._intervalId);
+    this._intervalId = undefined;
   }
 }

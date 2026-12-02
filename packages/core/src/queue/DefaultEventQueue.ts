@@ -96,7 +96,7 @@ export class DefaultEventQueue implements IEventQueue {
     const { log } = this.config.services;
 
     if (this._processing) {
-      // Callers such as flush() need to wait for the run that is already sending events. An onEventsPosted
+      // Callers such as processQueue() need to wait for the run that is already sending events. An onEventsPosted
       // handler calling back into the queue is part of that run, so it must not wait for it.
       return this._notifyingHandlers ? Promise.resolve() : this._processing;
     }
