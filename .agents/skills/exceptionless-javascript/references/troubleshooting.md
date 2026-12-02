@@ -25,7 +25,8 @@ Events are queued and sent in the background. If the app exits or navigates imme
 ```js
 import { Exceptionless } from "@exceptionless/browser";
 
-await Exceptionless.processQueue();
+// Waits at most 10 seconds by default; returns false if the queue didn't finish in time.
+await Exceptionless.flush();
 ```
 
 This matters most for Node scripts, CLIs, serverless handlers, route handlers, tests, and hard redirects.

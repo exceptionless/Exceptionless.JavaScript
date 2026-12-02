@@ -2,6 +2,8 @@ import { KnownEventDataKeys } from "../../models/Event.js";
 import { allowProcessToExitWithoutWaitingForTimerOrInterval } from "../../Utils.js";
 import { EventPluginContext } from "../../plugins/EventPluginContext.js";
 import { IEventPlugin } from "../../plugins/IEventPlugin.js";
+import { PluginContext } from "../../plugins/PluginContext.js";
+import type { ExceptionlessClient } from "../../ExceptionlessClient.js";
 
 export class HeartbeatPlugin implements IEventPlugin {
   public priority = 100;
@@ -14,10 +16,16 @@ export class HeartbeatPlugin implements IEventPlugin {
     this._interval = heartbeatInterval >= 30000 ? heartbeatInterval : 60000;
   }
 
-  public startup(): Promise<void> {
+  public startup(context: PluginContext): Promise<void> {
     clearInterval(this._intervalId);
     this._intervalId = undefined;
-    // TODO: Do we want to send a heartbeat for the last user?
+
+    // Resume heartbeats for the current session (for example, when a hidden tab becomes visible again).
+    const { client } = context;
+    if (this._interval > 0 && client.config.currentSessionIdentifier) {
+      this.startHeartbeats(client);
+    }
+
     return Promise.resolve();
   }
 
@@ -46,11 +54,15 @@ export class HeartbeatPlugin implements IEventPlugin {
     }
 
     if (config.currentSessionIdentifier) {
-      this._intervalId = setInterval(() => void context.client.submitSessionHeartbeat(<string>config.currentSessionIdentifier), this._interval);
-
-      allowProcessToExitWithoutWaitingForTimerOrInterval(this._intervalId);
+      this.startHeartbeats(context.client);
     }
 
     return Promise.resolve();
+  }
+
+  private startHeartbeats(client: ExceptionlessClient): void {
+    // Heartbeats always go to the session that is current when they fire.
+    this._intervalId = setInterval(() => void client.submitSessionHeartbeat(), this._interval);
+    allowProcessToExitWithoutWaitingForTimerOrInterval(this._intervalId);
   }
 }

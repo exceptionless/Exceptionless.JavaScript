@@ -10,7 +10,7 @@ import { BrowserRequestInfoPlugin } from "./plugins/BrowserRequestInfoPlugin.js"
 export class BrowserExceptionlessClient extends ExceptionlessClient {
   public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
     const config = this.config;
-    if (configurationOrApiKey && !this._initialized) {
+    if (!this._initialized) {
       config.useLocalStorage();
 
       config.addPlugin(new BrowserGlobalHandlerPlugin());

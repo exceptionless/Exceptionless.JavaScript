@@ -347,7 +347,8 @@ export class Configuration {
    * The list of plugins that will be used in this configuration.
    */
   public get plugins(): IEventPlugin[] {
-    return this._plugins.sort((p1: IEventPlugin, p2: IEventPlugin) => {
+    // Sort a copy: callers iterate this list while plugins may add or remove plugins.
+    return [...this._plugins].sort((p1: IEventPlugin, p2: IEventPlugin) => {
       if (p1 == null && p2 == null) {
         return 0;
       }
@@ -529,8 +530,23 @@ export class Configuration {
     }
 
     this.services.log.trace(`Applying saved settings: v${serverSettings.version}`);
-    this.settings = Object.assign(this.originalSettings, serverSettings.settings);
-    this.settingsVersion = serverSettings.version;
+    // Start from the original settings each time so settings the server no longer sends are removed.
+    const settings: Record<string, string> = {
+      ...this.originalSettings
+    };
+    const received: unknown = serverSettings?.settings;
+    if (received && typeof received === "object") {
+      for (const [key, value] of Object.entries(received)) {
+        if (typeof value === "string") {
+          settings[key] = value;
+        } else {
+          this.services.log.warn(`Ignoring server setting "${key}": expected a string value`);
+        }
+      }
+    }
+
+    this.settings = settings;
+    this.settingsVersion = typeof serverSettings?.version === "number" ? serverSettings.version : 0;
     this.notifySubscribers();
   }
 

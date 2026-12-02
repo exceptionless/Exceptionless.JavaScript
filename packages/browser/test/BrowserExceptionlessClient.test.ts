@@ -25,4 +25,22 @@ describe("BrowserExceptionlessClient", () => {
       await client.suspend();
     }
   });
+
+  test("should configure browser plugins when startup is called without arguments", async () => {
+    const client = new BrowserExceptionlessClient();
+    client.config.apiKey = "UNIT_TEST_API_KEY";
+    client.config.updateSettingsWhenIdleInterval = -1;
+
+    await client.startup();
+
+    try {
+      const pluginNames = client.config.plugins.map((plugin) => plugin.name);
+
+      expect(pluginNames).toContain("BrowserGlobalHandlerPlugin");
+      expect(pluginNames).toContain("BrowserErrorPlugin");
+      expect(pluginNames).not.toContain("SimpleErrorPlugin");
+    } finally {
+      await client.suspend();
+    }
+  });
 });

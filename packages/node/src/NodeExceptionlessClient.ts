@@ -13,7 +13,7 @@ export class NodeExceptionlessClient extends ExceptionlessClient {
   public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
     const config = this.config;
 
-    if (configurationOrApiKey && !this._initialized) {
+    if (!this._initialized) {
       try {
         const storage = new LocalStorage(undefined, new LocalStoragePolyfill(process.cwd() + "/.exceptionless"));
         config.useLocalStorage = () => storage;

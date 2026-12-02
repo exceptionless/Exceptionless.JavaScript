@@ -26,6 +26,11 @@ await Exceptionless.startup((config) => {
 - `heartbeatInterval` defaults to 60000ms. Values below 30000ms are reset to 60000ms.
 - `useSessionIdManagement` adds `SessionIdManagementPlugin`, which creates a session id and links later events to it.
 
+Session lifetime in the browser and React Native:
+
+- `startup()` sends a session start once. Resuming after a hidden tab continues the same session (and its heartbeats) unless the client was suspended for more than 5 minutes, after which the server has closed the session and a new one starts.
+- The browser ends the session on `pagehide` and starts a new one if the page is restored from the back/forward cache. React Native ends it when the app goes to the background and starts a new one when it becomes active.
+
 Disable heartbeat traffic while still using session events:
 
 ```js
