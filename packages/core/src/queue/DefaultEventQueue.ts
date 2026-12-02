@@ -46,6 +46,7 @@ export class DefaultEventQueue implements IEventQueue {
    * @private
    */
   private _processing: Promise<void> | undefined;
+  private _notifyingHandlers = false;
 
   /**
    * Processes the queue every xx seconds.
@@ -95,8 +96,9 @@ export class DefaultEventQueue implements IEventQueue {
     const { log } = this.config.services;
 
     if (this._processing) {
-      // Callers such as flush() need to wait for the run that is already sending events.
-      return this._processing;
+      // Callers such as flush() need to wait for the run that is already sending events. An onEventsPosted
+      // handler calling back into the queue is part of that run, so it must not wait for it.
+      return this._notifyingHandlers ? Promise.resolve() : this._processing;
     }
 
     log.trace("Processing queue...");
@@ -144,7 +146,12 @@ export class DefaultEventQueue implements IEventQueue {
         const events = items.map((i) => i.event);
         const response = await this.config.services.submissionClient.submitEvents(events);
         const result = await this.processSubmissionResponse(response, items, batchSize);
-        await this.eventsPosted(events, response);
+        this._notifyingHandlers = true;
+        try {
+          await this.eventsPosted(events, response);
+        } finally {
+          this._notifyingHandlers = false;
+        }
 
         if (result.retryWithBatchSize) {
           batchSize = result.retryWithBatchSize;

@@ -414,4 +414,15 @@ describe("DefaultEventQueue submission", () => {
     expect(secondFinished).toBe(true);
     expect(await storedQueueKeys()).toHaveLength(0);
   });
+
+  test("an onEventsPosted handler that processes the queue does not wait for its own run", async () => {
+    config.services.queue.onEventsPosted(() => config.services.queue.process());
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    await config.services.queue.process();
+    await config.services.queue.enqueue(createEvent("event-0002"));
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001", "event-0002"]);
+  });
 });
