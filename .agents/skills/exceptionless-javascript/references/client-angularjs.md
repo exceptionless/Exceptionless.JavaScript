@@ -13,7 +13,7 @@ npm install @exceptionless/angularjs --save
 CDN or bundled script:
 
 ```html
-<script type="module" src="https://unpkg.com/@exceptionless/angularjs"></script>
+<script type="module" src="https://unpkg.com/@exceptionless/angularjs@3"></script>
 ```
 
 ## Configure

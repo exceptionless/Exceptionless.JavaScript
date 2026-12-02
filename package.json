@@ -10,6 +10,7 @@
     "lint": "run-s -c lint:eslint lint:prettier",
     "lint:eslint": "eslint .",
     "lint:prettier": "prettier --check .",
+    "lint:packages": "npm exec --workspace=packages/core --workspace=packages/browser --workspace=packages/angularjs --workspace=packages/node --workspace=packages/react --workspace=packages/react-native --workspace=packages/vue -c \"publint --strict && attw --pack . --profile esm-only\"",
     "lint:fix": "eslint . --fix",
     "format": "npm run lint:fix && prettier --write .",
     "test": "vitest run",
@@ -29,6 +30,7 @@
     "example/*"
   ],
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@eslint/js": "^10.0.1",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@vitest/eslint-plugin": "^1.6.27",
@@ -37,6 +39,7 @@
     "jsdom": "^30.1.1",
     "npm-run-all2": "^9.0.3",
     "prettier": "3.8.3",
+    "publint": "^0.3.25",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "rimraf": "^6.1.3",

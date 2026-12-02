@@ -5,7 +5,8 @@ in vanilla HTML and JS.
 
 ## Getting Started
 
-To use this package, your must be using ES6 and support ESM modules.
+The npm package and default CDN bundle are ES modules. See
+[Classic script tag](#classic-script-tag) for pages that can't use them.
 
 ## Installation
 
@@ -18,13 +19,29 @@ Add the following script tag at the very beginning of your page:
 
 ```html
 <script type="module">
-  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
   await Exceptionless.startup((c) => {
     c.apiKey = "API_KEY_HERE";
   });
 </script>
 ```
+
+### Classic script tag
+
+For pages that can't use ES modules, load the classic script build. It exposes
+the package exports on a global `exceptionless` object:
+
+```html
+<script src="https://unpkg.com/@exceptionless/browser@3/dist/index.global.min.js"></script>
+<script>
+  exceptionless.Exceptionless.startup((c) => {
+    c.apiKey = "API_KEY_HERE";
+  });
+</script>
+```
+
+An unminified build is available at `dist/index.global.js`.
 
 ### npm
 

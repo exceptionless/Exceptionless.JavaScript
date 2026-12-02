@@ -14,9 +14,18 @@ CDN:
 
 ```html
 <script type="module">
-  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
   await Exceptionless.startup("API_KEY_HERE");
+</script>
+```
+
+Classic script tag (no ES modules): `dist/index.global.min.js` (or unminified `dist/index.global.js`) exposes the package exports on a global `exceptionless` object. The `unpkg`/`jsdelivr` package defaults remain the ESM bundle, so name the file explicitly:
+
+```html
+<script src="https://unpkg.com/@exceptionless/browser@3/dist/index.global.min.js"></script>
+<script>
+  exceptionless.Exceptionless.startup("API_KEY_HERE");
 </script>
 ```
 

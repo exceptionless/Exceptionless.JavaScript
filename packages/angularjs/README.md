@@ -16,7 +16,7 @@ tag, or you can use the Node Package Manager (npm) to install the package.
 Add the following script tag at the very beginning of your page:
 
 ```html
-<script type="module" src="https://unpkg.com/@exceptionless/angularjs"></script>
+<script type="module" src="https://unpkg.com/@exceptionless/angularjs@3"></script>
 ```
 
 ### npm
