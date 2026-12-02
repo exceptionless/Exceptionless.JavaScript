@@ -9,12 +9,12 @@ The definition of the word exceptionless is: to be without exception. Exceptionl
 ## Browser
 
 You can install the npm package via `npm install @exceptionless/browser --save`
-or via cdn [`https://unpkg.com/@exceptionless/browser`](https://unpkg.com/@exceptionless/browser).
+or via cdn [`https://unpkg.com/@exceptionless/browser@3`](https://unpkg.com/@exceptionless/browser@3).
 Next, you just need to call startup during your app's startup to automatically
 capture unhandled errors.
 
 ```js
-import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
 await Exceptionless.startup((c) => {
   c.apiKey = "API_KEY_HERE";
@@ -103,7 +103,7 @@ Add the following script tag at the very beginning of your page:
 
 ```html
 <script type="module">
-  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
   await Exceptionless.startup((c) => {
     c.apiKey = "API_KEY_HERE";

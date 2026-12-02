@@ -14,7 +14,7 @@ CDN:
 
 ```html
 <script type="module">
-  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
   await Exceptionless.startup("API_KEY_HERE");
 </script>

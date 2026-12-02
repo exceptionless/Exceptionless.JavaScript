@@ -5,7 +5,7 @@ in vanilla HTML and JS.
 
 ## Getting Started
 
-To use this package, your must be using ES6 and support ESM modules.
+This package is published as ES modules only.
 
 ## Installation
 
@@ -18,7 +18,7 @@ Add the following script tag at the very beginning of your page:
 
 ```html
 <script type="module">
-  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser";
+  import { Exceptionless } from "https://unpkg.com/@exceptionless/browser@3";
 
   await Exceptionless.startup((c) => {
     c.apiKey = "API_KEY_HERE";

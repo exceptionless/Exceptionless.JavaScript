@@ -6,6 +6,7 @@
     "name": "exceptionless",
     "url": "https://exceptionless.com"
   },
+  "homepage": "https://exceptionless.com",
   "keywords": [
     "exceptionless",
     "error",
@@ -16,8 +17,9 @@
     "ios"
   ],
   "repository": {
-    "url": "git://github.com/exceptionless/Exceptionless.JavaScript.git",
-    "type": "git"
+    "type": "git",
+    "url": "git+https://github.com/exceptionless/Exceptionless.JavaScript.git",
+    "directory": "packages/react-native"
   },
   "bugs": {
     "url": "https://github.com/exceptionless/Exceptionless.JavaScript/issues"
@@ -27,8 +29,14 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js",
-    "./expo-plugin": "./expo-plugin/index.cjs",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./expo-plugin": {
+      "types": "./expo-plugin/index.d.cts",
+      "default": "./expo-plugin/index.cjs"
+    },
     "./package.json": "./package.json"
   },
   "react-native": "dist/index.js",
@@ -40,6 +48,7 @@
   },
   "files": [
     "dist",
+    "src",
     "ios",
     "expo-plugin",
     "exceptionless-react-native.podspec",

@@ -6,6 +6,7 @@
     "name": "exceptionless",
     "url": "https://exceptionless.com"
   },
+  "homepage": "https://exceptionless.com",
   "keywords": [
     "exceptionless",
     "error",
@@ -16,8 +17,9 @@
     "vue"
   ],
   "repository": {
-    "url": "git://github.com/exceptionless/Exceptionless.JavaScript.git",
-    "type": "git"
+    "type": "git",
+    "url": "git+https://github.com/exceptionless/Exceptionless.JavaScript.git",
+    "directory": "packages/vue"
   },
   "bugs": {
     "url": "https://github.com/exceptionless/Exceptionless.JavaScript/issues"
@@ -29,13 +31,20 @@
   "unpkg": "dist/index.bundle.min.js",
   "jsdelivr": "dist/index.bundle.min.js",
   "exports": {
-    ".": "./dist/index.js",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && esbuild src/index.ts --bundle --sourcemap --target=es2022 --format=esm --outfile=dist/index.bundle.js && esbuild src/index.ts --bundle --minify --sourcemap --target=es2022 --format=esm --outfile=dist/index.bundle.min.js",
     "watch": "tsc -p tsconfig.json -w --preserveWatchOutput & esbuild src/index.ts --bundle --sourcemap --target=es2022 --format=esm --watch --outfile=dist/index.bundle.js"
   },
+  "files": [
+    "dist",
+    "src"
+  ],
   "sideEffects": false,
   "publishConfig": {
     "access": "public"
