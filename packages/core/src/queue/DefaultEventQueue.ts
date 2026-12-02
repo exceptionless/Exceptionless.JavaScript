@@ -3,11 +3,18 @@ import { ILog } from "../logging/ILog.js";
 import { Event } from "../models/Event.js";
 import { IEventQueue } from "../queue/IEventQueue.js";
 import { Response } from "../submission/Response.js";
-import { allowProcessToExitWithoutWaitingForTimerOrInterval } from "../Utils.js";
+import { allowProcessToExitWithoutWaitingForTimerOrInterval, guid } from "../Utils.js";
 
 interface EventQueueItem {
   file: string;
   event: Event;
+  /** True when the event was written to (or loaded from) persisted storage. */
+  persisted?: boolean;
+}
+
+interface SubmissionResult {
+  continueProcessing: boolean;
+  retryWithBatchSize?: number;
 }
 
 export class DefaultEventQueue implements IEventQueue {
@@ -47,6 +54,7 @@ export class DefaultEventQueue implements IEventQueue {
   private _queueIntervalId: ReturnType<typeof setInterval> | undefined;
 
   private readonly QUEUE_PREFIX: string = "q:";
+  private readonly DEFAULT_SUSPENSION_MINUTES: number = 5;
   private _lastFileTimestamp = 0;
   private _queue: EventQueueItem[] = [];
   private _loadPersistedEvents = true;
@@ -100,6 +108,11 @@ export class DefaultEventQueue implements IEventQueue {
       return;
     }
 
+    if (this.isQueueProcessingSuspended()) {
+      log.trace(`Queue processing is suspended: ${queueNotProcessed}`);
+      return;
+    }
+
     this._processingQueue = true;
     try {
       if (this._loadPersistedEvents) {
@@ -110,22 +123,32 @@ export class DefaultEventQueue implements IEventQueue {
         this._loadPersistedEvents = false;
       }
 
-      const items = this._queue.slice(0, this.config.submissionBatchSize);
-      if (!items || items.length === 0) {
-        this._processingQueue = false;
-        return;
+      // Send batches until the queue is empty or a submission fails. Events enqueued while sending are picked up too.
+      let batchSize = Math.max(1, this.config.submissionBatchSize);
+      while (this._queue.length > 0 && !this.isQueueProcessingSuspended()) {
+        const items = await this.getNextBatch(batchSize);
+        if (items.length === 0) {
+          continue;
+        }
+
+        log.info(`Sending ${items.length} events to ${this.config.serverUrl}`);
+        const events = items.map((i) => i.event);
+        const response = await this.config.services.submissionClient.submitEvents(events);
+        const result = await this.processSubmissionResponse(response, items, batchSize);
+        await this.eventsPosted(events, response);
+
+        if (result.retryWithBatchSize) {
+          batchSize = result.retryWithBatchSize;
+        } else if (!result.continueProcessing) {
+          break;
+        }
       }
 
-      log.info(`Sending ${items.length} events to ${this.config.serverUrl}`);
-      const events = items.map((i) => i.event);
-      const response = await this.config.services.submissionClient.submitEvents(events);
-      await this.processSubmissionResponse(response, items);
-      await this.eventsPosted(events, response);
       log.trace("Finished processing queue");
-      this._processingQueue = false;
     } catch (ex) {
       log.error(`Error processing queue: ${ex instanceof Error ? ex.message : ex + ""}`);
       await this.suspendProcessing();
+    } finally {
       this._processingQueue = false;
     }
   }
@@ -151,7 +174,7 @@ export class DefaultEventQueue implements IEventQueue {
 
     const currentDate = new Date();
     if (!durationInMinutes || durationInMinutes <= 0) {
-      durationInMinutes = Math.ceil(currentDate.getMinutes() / 15) * 15 - currentDate.getMinutes();
+      durationInMinutes = this.DEFAULT_SUSPENSION_MINUTES;
     }
 
     config.services.log.info(`Suspending processing for ${durationInMinutes} minutes.`);
@@ -197,29 +220,35 @@ export class DefaultEventQueue implements IEventQueue {
     }
   }
 
-  private async processSubmissionResponse(response: Response, items: EventQueueItem[]): Promise<void> {
+  private async processSubmissionResponse(response: Response, items: EventQueueItem[], batchSize: number): Promise<SubmissionResult> {
     const noSubmission = "The event will not be submitted";
     const config: Configuration = this.config;
     const log: ILog = config.services.log;
 
-    if (response.status === 202) {
+    if (response.success) {
       log.info(`Sent ${items.length} events`);
       await this.removeEvents(items);
-      return;
+      return {
+        continueProcessing: response.rateLimitRemaining !== 0
+      };
     }
 
-    if (response.status === 429 || response.rateLimitRemaining === 0 || response.status === 503) {
+    if (response.status === 429 || response.status === 503) {
       // You are currently over your rate limit or the servers are under stress.
       log.error("Server returned service unavailable");
       await this.suspendProcessing();
-      return;
+      return {
+        continueProcessing: false
+      };
     }
 
     if (response.status === 402) {
       // If the organization over the rate limit then discard the event.
       log.info("Too many events have been submitted, please upgrade your plan");
       await this.suspendProcessing(0, true, true);
-      return;
+      return {
+        continueProcessing: false
+      };
     }
 
     if (response.status === 401 || response.status === 403) {
@@ -227,7 +256,9 @@ export class DefaultEventQueue implements IEventQueue {
       log.info(`Unable to authenticate, please check your configuration. ${noSubmission}`);
       await this.suspendProcessing(15);
       await this.removeEvents(items);
-      return;
+      return {
+        continueProcessing: false
+      };
     }
 
     if (response.status === 400 || response.status === 404) {
@@ -235,60 +266,151 @@ export class DefaultEventQueue implements IEventQueue {
       log.error(`Error while trying to submit data: ${response.message}`);
       await this.suspendProcessing(60 * 4);
       await this.removeEvents(items);
-      return;
+      return {
+        continueProcessing: false
+      };
     }
 
     if (response.status === 413) {
       const message = "Event submission discarded for being too large.";
-      if (config.submissionBatchSize > 1) {
+      if (items.length > 1) {
         log.error(`${message} Retrying with smaller batch size.`);
-        config.submissionBatchSize = Math.max(1, Math.round(config.submissionBatchSize / 1.5));
-      } else {
-        log.error(`${message} ${noSubmission}`);
-        await this.removeEvents(items);
+        return {
+          continueProcessing: true,
+          retryWithBatchSize: Math.max(1, Math.round(Math.min(batchSize, items.length) / 1.5))
+        };
       }
 
-      return;
+      log.error(`${message} ${noSubmission}`);
+      await this.removeEvents(items);
+      return {
+        continueProcessing: true
+      };
     }
 
     log.error(`Error submitting events: ${response.message || "Please check the network tab for more info."}`);
     await this.suspendProcessing();
+    return {
+      continueProcessing: false
+    };
+  }
+
+  /**
+   * Returns the next batch of queued events. When the queue is persisted, events that another client instance
+   * sharing the same storage (for example, another browser tab) has already sent and removed are skipped.
+   */
+  private async getNextBatch(batchSize: number): Promise<EventQueueItem[]> {
+    const items = this._queue.slice(0, batchSize);
+    if (!this.config.usePersistedQueueStorage) {
+      return items;
+    }
+
+    const { log, storage } = this.config.services;
+    const available: EventQueueItem[] = [];
+    const removed: EventQueueItem[] = [];
+    for (const item of items) {
+      if (!item.persisted) {
+        available.push(item);
+        continue;
+      }
+
+      try {
+        if ((await storage.getItem(item.file)) === null) {
+          removed.push(item);
+          continue;
+        }
+      } catch (ex) {
+        log.error(`Error reading queue item from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+      }
+
+      available.push(item);
+    }
+
+    if (removed.length > 0) {
+      log.trace(`Skipping ${removed.length} queued events that were already submitted`);
+      this._queue = this._queue.filter((i) => !removed.includes(i));
+    }
+
+    return available;
   }
 
   private async loadEvents(): Promise<void> {
-    if (this.config.usePersistedQueueStorage) {
-      const { log, storage } = this.config.services;
+    if (!this.config.usePersistedQueueStorage) {
+      return;
+    }
+
+    const { log, storage } = this.config.services;
+    let files: string[];
+    try {
+      files = await storage.keys();
+    } catch (ex) {
+      log.error(`Error loading queue items from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+      return;
+    }
+
+    const queuedFiles = new Set(this._queue.map((i) => i.file));
+    const loaded: EventQueueItem[] = [];
+    for (const file of files) {
+      if (!file?.startsWith(this.QUEUE_PREFIX) || queuedFiles.has(file)) {
+        continue;
+      }
 
       try {
-        const files: string[] = await storage.keys();
-
-        for (const file of files) {
-          if (file?.startsWith(this.QUEUE_PREFIX)) {
-            const json = await storage.getItem(file);
-            if (json) {
-              this._queue.push({
-                file,
-                event: JSON.parse(json) as Event
-              });
-            }
-          }
+        const json = await storage.getItem(file);
+        if (json) {
+          loaded.push({
+            file,
+            event: JSON.parse(json) as Event,
+            persisted: true
+          });
         }
       } catch (ex) {
-        log.error(`Error loading queue items from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+        log.error(`Removing unreadable queue item "${file}" from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+        await this.removeStorageItem(file);
       }
+    }
+
+    if (loaded.length === 0) {
+      return;
+    }
+
+    // Events persisted by an earlier session are older than anything queued in this one.
+    loaded.sort((a, b) => this.getFileTimestamp(a.file) - this.getFileTimestamp(b.file));
+    this._queue = [...loaded, ...this._queue];
+    log.info(`Loaded ${loaded.length} queued events from storage`);
+
+    const overflow = this._queue.length - this.maxItems;
+    if (overflow > 0) {
+      log.trace("Removing oldest queue entries: maxItems exceeded");
+      await this.removeEvents(this._queue.slice(0, overflow));
+    }
+  }
+
+  private getFileTimestamp(file: string): number {
+    const timestamp = parseInt(file.slice(this.QUEUE_PREFIX.length), 10);
+    return isNaN(timestamp) ? 0 : timestamp;
+  }
+
+  private async removeStorageItem(file: string): Promise<void> {
+    try {
+      await this.config.services.storage.removeItem(file);
+    } catch (ex) {
+      this.config.services.log.error(`Error removing queue item from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
     }
   }
 
   private async enqueueEvent(event: Event): Promise<string> {
     this._lastFileTimestamp = Math.max(Date.now(), this._lastFileTimestamp + 1);
-    const file = `${this.QUEUE_PREFIX}${this._lastFileTimestamp}.json`;
+    // The random suffix keeps client instances that share storage (for example, browser tabs) from overwriting each other's entries.
+    const file = `${this.QUEUE_PREFIX}${this._lastFileTimestamp}-${guid().slice(0, 8)}.json`;
 
     const { log, storage } = this.config.services;
     const useStorage: boolean = this.config.usePersistedQueueStorage;
     if (
       this._queue.push({
         file,
-        event
+        event,
+        persisted: useStorage
       }) > this.maxItems
     ) {
       log.trace("Removing oldest queue entry: maxItems exceeded");

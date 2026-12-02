@@ -1,8 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { Configuration } from "../../src/configuration/Configuration.js";
+import { ServerSettings } from "../../src/configuration/SettingsManager.js";
 import { Event } from "../../src/models/Event.js";
 import { DefaultEventQueue } from "../../src/queue/DefaultEventQueue.js";
+import { ISubmissionClient } from "../../src/submission/ISubmissionClient.js";
+import { Response } from "../../src/submission/Response.js";
 import { delay } from "../helpers.js";
 
 describe("DefaultEventQueue", () => {
@@ -84,5 +87,235 @@ describe("DefaultEventQueue", () => {
       await config.services.queue.enqueue(event);
       expect(await config.services.storage.length()).toBe(1);
     }
+  });
+});
+
+class ScriptedSubmissionClient implements ISubmissionClient {
+  public submissions: Event[][] = [];
+
+  public constructor(private statuses: number[] = []) {}
+
+  public submitEvents(events: Event[]): Promise<Response> {
+    this.submissions.push(events);
+    const status = this.statuses.length > 0 ? (this.statuses.shift() as number) : 202;
+    return Promise.resolve(new Response(status, "", NaN, NaN, undefined));
+  }
+
+  public getSettings(): Promise<Response<ServerSettings>> {
+    return Promise.reject(new Error("Not implemented"));
+  }
+
+  public submitUserDescription(): Promise<Response> {
+    return Promise.reject(new Error("Not implemented"));
+  }
+
+  public submitHeartbeat(): Promise<Response> {
+    return Promise.reject(new Error("Not implemented"));
+  }
+
+  public get submittedReferenceIds(): (string | undefined)[] {
+    return this.submissions.flat().map((e) => e.reference_id);
+  }
+}
+
+describe("DefaultEventQueue submission", () => {
+  let config: Configuration;
+  let client: ScriptedSubmissionClient;
+
+  function useClient(statuses: number[] = []): ScriptedSubmissionClient {
+    client = new ScriptedSubmissionClient(statuses);
+    config.services.submissionClient = client;
+    return client;
+  }
+
+  function createEvent(referenceId: string): Event {
+    return {
+      type: "log",
+      reference_id: referenceId
+    };
+  }
+
+  async function storedQueueKeys(): Promise<string[]> {
+    return (await config.services.storage.keys()).filter((key) => key.startsWith("q:"));
+  }
+
+  beforeEach(async () => {
+    config = new Configuration();
+    config.apiKey = "UNIT_TEST_API_KEY";
+    config.serverUrl = "http://server.localhost:5000";
+    config.usePersistedQueueStorage = true;
+    await config.services.storage.clear();
+    useClient();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await config.services.queue.suspend();
+  });
+
+  test("sends events enqueued before the first process exactly once", async () => {
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.enqueue(createEvent("event-0002"));
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001", "event-0002"]);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("loads events persisted by an earlier session first and in order", async () => {
+    const { storage } = config.services;
+    await storage.setItem("q:2000.json", JSON.stringify(createEvent("persisted-2")));
+    await storage.setItem("q:1000-abc.json", JSON.stringify(createEvent("persisted-1")));
+    await config.services.queue.enqueue(createEvent("current-01"));
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["persisted-1", "persisted-2", "current-01"]);
+  });
+
+  test("removes an unreadable persisted entry and still loads the rest", async () => {
+    const { storage } = config.services;
+    await storage.setItem("q:1000.json", "{not json");
+    await storage.setItem("q:2000.json", JSON.stringify(createEvent("persisted-2")));
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["persisted-2"]);
+    expect(await storage.getItem("q:1000.json")).toBeNull();
+  });
+
+  test("applies max items to persisted events", async () => {
+    config.services.queue = new DefaultEventQueue(config, 2);
+    const { storage } = config.services;
+    for (let index = 1; index <= 3; index++) {
+      await storage.setItem(`q:${index}000.json`, JSON.stringify(createEvent(`persisted-${index}`)));
+    }
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["persisted-2", "persisted-3"]);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("skips persisted events another client already submitted", async () => {
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.enqueue(createEvent("event-0002"));
+    const [firstKey] = (await storedQueueKeys()).sort();
+    await config.services.storage.removeItem(firstKey);
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0002"]);
+  });
+
+  test("gives queue entries from the same millisecond distinct keys", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"]
+    });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const otherQueue = new DefaultEventQueue(config);
+
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await otherQueue.enqueue(createEvent("event-0002"));
+
+    expect(await storedQueueKeys()).toHaveLength(2);
+  });
+
+  test.each([200, 201, 204])("treats a %i response as sent", async (status) => {
+    useClient([status]);
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    await config.services.queue.process();
+    await config.services.queue.process();
+
+    expect(client.submissions).toHaveLength(1);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("sends every batch in one process call", async () => {
+    config.submissionBatchSize = 2;
+    for (let index = 1; index <= 5; index++) {
+      await config.services.queue.enqueue(createEvent(`event-000${index}`));
+    }
+
+    await config.services.queue.process();
+
+    expect(client.submissions.map((batch) => batch.length)).toEqual([2, 2, 1]);
+  });
+
+  test("retries a too-large batch in smaller batches without changing the configured batch size", async () => {
+    config.submissionBatchSize = 4;
+    useClient([413]);
+    for (let index = 1; index <= 4; index++) {
+      await config.services.queue.enqueue(createEvent(`event-000${index}`));
+    }
+
+    await config.services.queue.process();
+
+    expect(client.submissions.map((batch) => batch.length)).toEqual([4, 3, 1]);
+    expect(client.submittedReferenceIds.slice(4)).toEqual(["event-0001", "event-0002", "event-0003", "event-0004"]);
+    expect(config.submissionBatchSize).toBe(4);
+  });
+
+  test("drops a single event that is too large and keeps sending", async () => {
+    config.submissionBatchSize = 1;
+    useClient([413]);
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.enqueue(createEvent("event-0002"));
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001", "event-0002"]);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test.each([429, 500, 503])("keeps events and backs off for five minutes after a %i response", async (status) => {
+    vi.useFakeTimers({
+      toFake: ["Date"]
+    });
+    // On a quarter hour, where the old backoff calculation produced no delay.
+    vi.setSystemTime(new Date("2026-01-01T10:15:00Z"));
+    useClient([status]);
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    await config.services.queue.process();
+    await config.services.queue.process();
+    expect(client.submissions).toHaveLength(1);
+    expect(await storedQueueKeys()).toHaveLength(1);
+
+    vi.setSystemTime(new Date("2026-01-01T10:20:01Z"));
+    await config.services.queue.process();
+    expect(client.submissions).toHaveLength(2);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("keeps events and backs off when the submission throws", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"]
+    });
+    vi.setSystemTime(new Date("2026-01-01T10:15:00Z"));
+    const submitEvents = vi.spyOn(client, "submitEvents").mockRejectedValueOnce(new Error("Failed to fetch"));
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    await config.services.queue.process();
+    await config.services.queue.process();
+
+    expect(submitEvents).toHaveBeenCalledTimes(1);
+    expect(await storedQueueKeys()).toHaveLength(1);
+  });
+
+  test("discards queued and new events after a 402 response", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"]
+    });
+    vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
+    useClient([402]);
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    await config.services.queue.process();
+    await config.services.queue.enqueue(createEvent("event-0002"));
+
+    expect(await storedQueueKeys()).toHaveLength(0);
   });
 });

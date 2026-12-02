@@ -30,6 +30,8 @@ await Exceptionless.processQueue();
 
 This matters most for Node scripts, CLIs, serverless handlers, route handlers, tests, and hard redirects.
 
+`processQueue()` sends every queued batch until the queue is empty or a submission fails. After a failed submission (network error, timeout after 30 seconds, `429`, `503`, or `5xx`) the queue keeps the events and pauses for 5 minutes; `processQueue()` does nothing during the pause. Authentication failures pause for 15 minutes and a `400` or `404` for 4 hours; those batches are discarded. Submissions small enough for the browser `keepalive` budget can finish after the page is hidden or closed.
+
 ## Privacy Filters
 
 If expected data is absent from an event, check `includePrivateInformation`, `includeHeaders`, `includeCookies`, `includePostData`, `includeQueryString`, and `dataExclusions`.
