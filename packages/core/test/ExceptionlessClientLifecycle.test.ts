@@ -266,6 +266,23 @@ describe("Server settings", () => {
     expect(config.settings["@@log:*"]).toBe("info");
   });
 
+  test("restores a local setting that matched the server override", () => {
+    const config = new Configuration();
+    config.settings["@@log:*"] = "off";
+
+    config.applyServerSettings(
+      new ServerSettings(
+        {
+          "@@log:*": "off"
+        },
+        1
+      )
+    );
+    config.applyServerSettings(new ServerSettings({}, 2));
+
+    expect(config.settings["@@log:*"]).toBe("off");
+  });
+
   test("ignores server settings that are not strings", () => {
     const config = new Configuration();
 

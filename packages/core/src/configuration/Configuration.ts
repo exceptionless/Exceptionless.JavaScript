@@ -563,7 +563,8 @@ export class Configuration {
     }
 
     for (const [key, setting] of Object.entries(received)) {
-      if (key in settings && settings[key] !== setting) {
+      // Server-owned keys were removed above, so any remaining value is local, even if it equals the server value.
+      if (key in settings) {
         this._overriddenLocalSettings[key] = settings[key];
       }
 
