@@ -9,7 +9,10 @@ Exceptionless.startup((c) => {
 });
 
 /** @type {import("@sveltejs/kit/hooks").HandleServerError} */
-export const handleError = async ({ error, event }) => {
+export const handleError = async ({ error, kind }) => {
+  if (kind !== "unknown") {
+    return;
+  }
   console.log("server error handler");
   await Exceptionless.submitException(toError(error));
 };

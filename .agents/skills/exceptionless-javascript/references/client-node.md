@@ -67,6 +67,10 @@ import { Exceptionless } from "@exceptionless/node";
 await Exceptionless.processQueue();
 ```
 
+## SvelteKit 3
+
+Configure the adapter through the `sveltekit` plugin in `vite.config.js`; hook types are exported from `@sveltejs/kit/hooks`. SvelteKit 3 calls error hooks for expected application and framework errors as well as unexpected errors, so inspect `kind` and report `unknown` errors as exceptions when preserving the previous behavior. Use `@exceptionless/browser` in `hooks.client.js` and `@exceptionless/node` in `hooks.server.js`. The complete example is in `example/svelte-kit`.
+
 ## Source Anchors
 
 - `packages/node/README.md`

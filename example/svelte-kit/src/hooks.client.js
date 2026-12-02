@@ -10,10 +10,9 @@ Exceptionless.startup((c) => {
 
 /** @type {import('@sveltejs/kit/hooks').HandleClientError} */
 export const handleError = async ({ error, event, kind }) => {
-  console.warn({ error, event, kind, source: "client error handler" });
-  const builder = Exceptionless.createException(toError(error));
-  if (kind !== "unknown" && error.status != null) {
-    builder.setProperty("status", error.status);
+  if (kind !== "unknown") {
+    return;
   }
-  await builder.submit();
+  console.warn({ error, event, kind, source: "client error handler" });
+  await Exceptionless.submitException(toError(error));
 };
