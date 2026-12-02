@@ -173,6 +173,31 @@ describe("ExceptionlessClient lifecycle", () => {
     vi.spyOn(client.config.services.queue, "process").mockReturnValue(new Promise(() => {}));
     expect(await client.flush(10)).toBe(false);
   });
+
+  test("flush waits for a submission that is already in flight", async () => {
+    const client = new ExceptionlessClient();
+    client.config.apiKey = "UNIT_TEST_API_KEY";
+    client.config.updateSettingsWhenIdleInterval = -1;
+    const submissionClient = new StubSubmissionClient();
+    client.config.services.submissionClient = submissionClient;
+    let finishSubmission: () => void = () => {};
+    vi.spyOn(submissionClient, "submitEvents").mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSubmission = () => resolve(new Response(202, "", NaN, NaN, undefined));
+      })
+    );
+    await client.config.services.queue.enqueue({
+      type: "log",
+      message: "in flight"
+    });
+
+    const backgroundRun = client.processQueue();
+    expect(await client.flush(10)).toBe(false);
+
+    finishSubmission();
+    await backgroundRun;
+    expect(await client.flush(1000)).toBe(true);
+  });
 });
 
 describe("Server settings", () => {
