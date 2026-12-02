@@ -67,5 +67,10 @@ export class EventPluginManager {
 }
 
 function getErrorMessage(ex: unknown): string {
-  return ex instanceof Error ? ex.message : ex + "";
+  // Formatting must never throw (for example a thrown Symbol, or a revoked Proxy), or the event would still be lost.
+  try {
+    return ex instanceof Error ? String(ex.message) : String(ex);
+  } catch {
+    return "Unknown error";
+  }
 }

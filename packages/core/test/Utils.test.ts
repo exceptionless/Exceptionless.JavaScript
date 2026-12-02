@@ -1175,6 +1175,44 @@ describe("Utils", () => {
       );
     });
 
+    test("should keep healthy array elements when one index getter throws", () => {
+      const array = [1, 2, 3];
+      Object.defineProperty(array, 1, {
+        enumerable: true,
+        get(): number {
+          throw new Error("getter failed");
+        }
+      });
+
+      expect(
+        stringify({
+          array
+        })
+      ).toBe(
+        JSON.stringify({
+          array: [1, null, 3]
+        })
+      );
+    });
+
+    test("should drop a date whose toJSON throws", () => {
+      const date = new Date(0);
+      date.toJSON = () => {
+        throw new Error("toJSON failed");
+      };
+
+      expect(
+        stringify({
+          ok: true,
+          date
+        })
+      ).toBe(
+        JSON.stringify({
+          ok: true
+        })
+      );
+    });
+
     test("should serialize a revoked proxy as undefined", () => {
       const { proxy, revoke } = Proxy.revocable({}, {});
       revoke();

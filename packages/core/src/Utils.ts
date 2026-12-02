@@ -484,11 +484,31 @@ export function prune(value: unknown, depth: number = 10): unknown {
         if (Array.isArray(normalizedValue)) {
           // Treat an object inside of an array as a single level
           const depth: number = parentIsArray ? currentDepth + 1 : currentDepth;
-          return normalizedValue.map((e) => pruneImpl(e, maxDepth, depth, ancestors, true));
+          // Read each element separately so a throwing index getter only drops that element.
+          const array = normalizedValue as unknown[];
+          const result: unknown[] = [];
+          for (let index = 0; index < array.length; index++) {
+            let element: unknown;
+            try {
+              element = array[index];
+            } catch {
+              result[index] = undefined;
+              continue;
+            }
+
+            result[index] = pruneImpl(element, maxDepth, depth, ancestors, true);
+          }
+
+          return result;
         }
 
         if (normalizedValue instanceof Date) {
-          return normalizedValue;
+          if (normalizedValue.toJSON === Date.prototype.toJSON && normalizedValue.toISOString === Date.prototype.toISOString) {
+            return normalizedValue;
+          }
+
+          // A Date with an overridden toJSON is serialized here, where a throw only drops this value.
+          return normalizedValue.toJSON();
         }
 
         const keys = new Set<PropertyKey>([...Object.getOwnPropertyNames(normalizedValue), ...Object.getOwnPropertySymbols(normalizedValue)]);

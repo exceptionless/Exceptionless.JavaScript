@@ -119,6 +119,25 @@ describe("EventPluginManager", () => {
     expect(logError).toHaveBeenCalledWith(expect.stringContaining("Async Error"));
   });
 
+  test("throwing a symbol should log and continue with the event.", async () => {
+    const { client, logError } = createClient();
+    const context = new EventPluginContext(client, {}, new EventContext());
+
+    client.config.addPlugin("1", 1, () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw Symbol("failure");
+    });
+    client.config.addPlugin("2", 2, (ctx: EventPluginContext) => {
+      ctx.event.source = "plugin 2";
+      return Promise.resolve();
+    });
+
+    await EventPluginManager.run(context);
+    expect(context.cancelled).toBe(false);
+    expect(context.event.source).toBe("plugin 2");
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining("Symbol(failure)"));
+  });
+
   test("plugin that cancels before throwing should keep the event cancelled.", async () => {
     const { client } = createClient();
     const context = new EventPluginContext(client, {}, new EventContext());
