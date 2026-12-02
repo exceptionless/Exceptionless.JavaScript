@@ -111,17 +111,6 @@ Add the following script tag at the very beginning of your page:
 </script>
 ```
 
-For pages that can't use ES modules, load the classic script build. It exposes the package exports on a global `exceptionless` object:
-
-```html
-<script src="https://unpkg.com/@exceptionless/browser@3/dist/index.global.min.js"></script>
-<script>
-  exceptionless.Exceptionless.startup((c) => {
-    c.apiKey = "API_KEY_HERE";
-  });
-</script>
-```
-
 ##### npm
 
 1. Install the package by running `npm install @exceptionless/browser --save`.
