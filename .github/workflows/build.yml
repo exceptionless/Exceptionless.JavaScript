@@ -175,8 +175,9 @@ jobs:
         run: |
           # Re-runs of the same commit produce the same version; skip packages
           # that already exist and let every other publish failure fail the job.
-          for dir in packages/*/; do
-            dir="${dir%/}"
+          # Publish in the root workspace order (dependencies first) so a package is
+          # never published before the exact dependency version it requires.
+          for dir in $(node -p "require('./package.json').workspaces.filter((w) => w.startsWith('packages/')).join('\n')"); do
             name=$(node -p "require('./$dir/package.json').name")
             existing=$(npm view "$name@$VERSION" version 2>/dev/null || true)
             if [ "$existing" = "$VERSION" ]; then
