@@ -8,8 +8,10 @@ import { allowProcessToExitWithoutWaitingForTimerOrInterval, guid } from "../Uti
 interface EventQueueItem {
   file: string;
   event: Event;
-  /** True when the event was written to (or loaded from) persisted storage. */
+  /** True once the event has been written to (or was loaded from) persisted storage. */
   persisted?: boolean;
+  /** The pending write to persisted storage. */
+  write?: Promise<void>;
 }
 
 interface SubmissionResult {
@@ -125,7 +127,7 @@ export class DefaultEventQueue implements IEventQueue {
 
       // Send batches until the queue is empty or a submission fails. Events enqueued while sending are picked up too.
       let batchSize = Math.max(1, this.config.submissionBatchSize);
-      while (this._queue.length > 0 && !this.isQueueProcessingSuspended()) {
+      while (this._queue.length > 0 && this.config.enabled && this.config.isValid && !this.isQueueProcessingSuspended()) {
         const items = await this.getNextBatch(batchSize);
         if (items.length === 0) {
           continue;
@@ -309,6 +311,7 @@ export class DefaultEventQueue implements IEventQueue {
     const available: EventQueueItem[] = [];
     const removed: EventQueueItem[] = [];
     for (const item of items) {
+      await item.write;
       if (!item.persisted) {
         available.push(item);
         continue;
@@ -355,17 +358,27 @@ export class DefaultEventQueue implements IEventQueue {
         continue;
       }
 
+      let json: string | null;
       try {
-        const json = await storage.getItem(file);
-        if (json) {
-          loaded.push({
-            file,
-            event: JSON.parse(json) as Event,
-            persisted: true
-          });
-        }
+        json = await storage.getItem(file);
       } catch (ex) {
-        log.error(`Removing unreadable queue item "${file}" from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+        // Leave the entry in storage so a later session can load it.
+        log.error(`Error reading queue item "${file}" from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+        continue;
+      }
+
+      if (!json) {
+        continue;
+      }
+
+      try {
+        loaded.push({
+          file,
+          event: JSON.parse(json) as Event,
+          persisted: true
+        });
+      } catch (ex) {
+        log.error(`Removing malformed queue item "${file}" from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
         await this.removeStorageItem(file);
       }
     }
@@ -406,32 +419,32 @@ export class DefaultEventQueue implements IEventQueue {
 
     const { log, storage } = this.config.services;
     const useStorage: boolean = this.config.usePersistedQueueStorage;
-    if (
-      this._queue.push({
-        file,
-        event,
-        persisted: useStorage
-      }) > this.maxItems
-    ) {
-      log.trace("Removing oldest queue entry: maxItems exceeded");
-      const item = this._queue.shift();
-      if (useStorage && item) {
-        try {
-          await storage.removeItem(item.file);
-        } catch (ex) {
-          log.error(`Error removing oldest queue entry from storage: ${ex instanceof Error ? ex.message : ex + ""}`);
-        }
-      }
-    }
-
+    const item: EventQueueItem = {
+      file,
+      event
+    };
     if (useStorage) {
-      try {
-        await storage.setItem(file, JSON.stringify(event));
-      } catch (ex) {
-        log.error(`Error saving queue entry to storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+      // Only an entry that was actually written counts as persisted; a failed write is still sent from memory.
+      item.write = storage.setItem(file, JSON.stringify(event)).then(
+        () => {
+          item.persisted = true;
+        },
+        (ex: unknown) => {
+          log.error(`Error saving queue entry to storage: ${ex instanceof Error ? ex.message : ex + ""}`);
+        }
+      );
+    }
+
+    if (this._queue.push(item) > this.maxItems) {
+      log.trace("Removing oldest queue entry: maxItems exceeded");
+      const oldest = this._queue.shift();
+      if (useStorage && oldest) {
+        await oldest.write;
+        await this.removeStorageItem(oldest.file);
       }
     }
 
+    await item.write;
     return file;
   }
 

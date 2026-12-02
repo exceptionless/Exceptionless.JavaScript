@@ -4,6 +4,7 @@ import { Configuration } from "../../src/configuration/Configuration.js";
 import { ServerSettings } from "../../src/configuration/SettingsManager.js";
 import { Event } from "../../src/models/Event.js";
 import { DefaultEventQueue } from "../../src/queue/DefaultEventQueue.js";
+import { InMemoryStorage } from "../../src/storage/InMemoryStorage.js";
 import { ISubmissionClient } from "../../src/submission/ISubmissionClient.js";
 import { Response } from "../../src/submission/Response.js";
 import { delay } from "../helpers.js";
@@ -317,5 +318,62 @@ describe("DefaultEventQueue submission", () => {
     await config.services.queue.enqueue(createEvent("event-0002"));
 
     expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("sends an event from memory when persisting it fails", async () => {
+    const storage = new InMemoryStorage();
+    vi.spyOn(storage, "setItem").mockRejectedValue(new Error("QuotaExceededError"));
+    config.services.storage = storage;
+
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+  });
+
+  test("waits for a pending write before sending the event", async () => {
+    const storage = new InMemoryStorage();
+    let finishWrite: () => void = () => {};
+    const setItem = storage.setItem.bind(storage);
+    vi.spyOn(storage, "setItem").mockImplementationOnce(
+      (key, value) =>
+        new Promise((resolve) => {
+          finishWrite = () => void setItem(key, value).then(resolve);
+        })
+    );
+    config.services.storage = storage;
+
+    const enqueued = config.services.queue.enqueue(createEvent("event-0001"));
+    const processed = config.services.queue.process();
+    finishWrite();
+    await Promise.all([enqueued, processed]);
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+    expect(await storage.keys()).toHaveLength(0);
+  });
+
+  test("stops sending batches once the client is disabled", async () => {
+    config.submissionBatchSize = 1;
+    config.services.queue.onEventsPosted(() => {
+      config.enabled = false;
+      return Promise.resolve();
+    });
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.enqueue(createEvent("event-0002"));
+
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+  });
+
+  test("keeps a persisted entry that could not be read", async () => {
+    const { storage } = config.services;
+    await storage.setItem("q:1000.json", JSON.stringify(createEvent("persisted-1")));
+    vi.spyOn(storage, "getItem").mockRejectedValueOnce(new Error("Storage unavailable"));
+
+    await config.services.queue.process();
+
+    expect(client.submissions).toHaveLength(0);
+    expect(await storedQueueKeys()).toEqual(["q:1000.json"]);
   });
 });
