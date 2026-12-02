@@ -42,11 +42,10 @@ export class DefaultEventQueue implements IEventQueue {
   private _discardQueuedItemsUntil?: Date;
 
   /**
-   * Returns true if the queue is processing.
-   * @type {boolean}
+   * The queue run that is currently sending events, if any.
    * @private
    */
-  private _processingQueue = false;
+  private _processing: Promise<void> | undefined;
 
   /**
    * Processes the queue every xx seconds.
@@ -95,8 +94,9 @@ export class DefaultEventQueue implements IEventQueue {
     const queueNotProcessed = "The queue will not be processed";
     const { log } = this.config.services;
 
-    if (this._processingQueue) {
-      return;
+    if (this._processing) {
+      // Callers such as flush() need to wait for the run that is already sending events.
+      return this._processing;
     }
 
     log.trace("Processing queue...");
@@ -115,7 +115,14 @@ export class DefaultEventQueue implements IEventQueue {
       return;
     }
 
-    this._processingQueue = true;
+    this._processing = this.processBatches().finally(() => {
+      this._processing = undefined;
+    });
+    return this._processing;
+  }
+
+  private async processBatches(): Promise<void> {
+    const { log } = this.config.services;
     try {
       if (this._loadPersistedEvents) {
         if (this.config.usePersistedQueueStorage) {
@@ -150,8 +157,6 @@ export class DefaultEventQueue implements IEventQueue {
     } catch (ex) {
       log.error(`Error processing queue: ${ex instanceof Error ? ex.message : ex + ""}`);
       await this.suspendProcessing();
-    } finally {
-      this._processingQueue = false;
     }
   }
 
@@ -217,7 +222,7 @@ export class DefaultEventQueue implements IEventQueue {
   }
 
   private async onProcessQueue(): Promise<void> {
-    if (!this.isQueueProcessingSuspended() && !this._processingQueue) {
+    if (!this.isQueueProcessingSuspended() && !this._processing) {
       await this.process();
     }
   }
@@ -425,7 +430,8 @@ export class DefaultEventQueue implements IEventQueue {
     };
     if (useStorage) {
       // Only an entry that was actually written counts as persisted; a failed write is still sent from memory.
-      item.write = storage.setItem(file, JSON.stringify(event)).then(
+      // The executor turns a synchronous throw (for example, a full localStorage quota) into a rejection.
+      item.write = new Promise<void>((resolve) => resolve(storage.setItem(file, JSON.stringify(event)))).then(
         () => {
           item.persisted = true;
         },

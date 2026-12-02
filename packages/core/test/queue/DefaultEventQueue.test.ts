@@ -376,4 +376,42 @@ describe("DefaultEventQueue submission", () => {
     expect(client.submissions).toHaveLength(0);
     expect(await storedQueueKeys()).toEqual(["q:1000.json"]);
   });
+
+  test("sends an event from memory when storage throws synchronously", async () => {
+    const storage = new InMemoryStorage();
+    vi.spyOn(storage, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    config.services.storage = storage;
+
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    await config.services.queue.process();
+
+    expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+  });
+
+  test("process waits for a run that is already sending", async () => {
+    let finishSubmission: () => void = () => {};
+    const submitEvents = client.submitEvents.bind(client);
+    vi.spyOn(client, "submitEvents").mockImplementationOnce(
+      (events) =>
+        new Promise((resolve) => {
+          finishSubmission = () => void submitEvents(events).then(resolve);
+        })
+    );
+    await config.services.queue.enqueue(createEvent("event-0001"));
+
+    const first = config.services.queue.process();
+    let secondFinished = false;
+    const second = config.services.queue.process().then(() => {
+      secondFinished = true;
+    });
+    await delay(10);
+    expect(secondFinished).toBe(false);
+
+    finishSubmission();
+    await Promise.all([first, second]);
+    expect(secondFinished).toBe(true);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
 });
