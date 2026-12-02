@@ -522,29 +522,55 @@ export class Configuration {
     }
   }
 
-  private originalSettings?: Record<string, string>;
+  /** Local values of settings the server has overridden, restored when the server stops sending them. */
+  private _overriddenLocalSettings: Record<string, string> = {};
+  /** The server settings that were applied last. */
+  private _appliedServerSettings: Record<string, string> = {};
 
   public applyServerSettings(serverSettings: ServerSettings): void {
-    if (!this.originalSettings) {
-      this.originalSettings = JSON.parse(JSON.stringify(this.settings)) as Record<string, string>;
-    }
+    this.services.log.trace(`Applying saved settings: v${serverSettings?.version}`);
 
-    this.services.log.trace(`Applying saved settings: v${serverSettings.version}`);
-    // Start from the original settings each time so settings the server no longer sends are removed.
-    const settings: Record<string, string> = {
-      ...this.originalSettings
-    };
-    const received: unknown = serverSettings?.settings;
-    if (received && typeof received === "object") {
-      for (const [key, value] of Object.entries(received)) {
-        if (typeof value === "string") {
-          settings[key] = value;
+    const received: Record<string, string> = {};
+    const value: unknown = serverSettings?.settings;
+    if (value && typeof value === "object") {
+      for (const [key, setting] of Object.entries(value)) {
+        if (typeof setting === "string") {
+          received[key] = setting;
         } else {
           this.services.log.warn(`Ignoring server setting "${key}": expected a string value`);
         }
       }
     }
 
+    // Settings still holding the value the server last sent are server-owned: drop them (restoring any local value they
+    // replaced) so settings the server no longer sends are removed. Anything else, including local changes made after
+    // startup, is kept.
+    const settings: Record<string, string> = {
+      ...this.settings
+    };
+    for (const [key, setting] of Object.entries(this._appliedServerSettings)) {
+      if (settings[key] !== setting) {
+        delete this._overriddenLocalSettings[key];
+        continue;
+      }
+
+      if (key in this._overriddenLocalSettings) {
+        settings[key] = this._overriddenLocalSettings[key];
+        delete this._overriddenLocalSettings[key];
+      } else {
+        delete settings[key];
+      }
+    }
+
+    for (const [key, setting] of Object.entries(received)) {
+      if (key in settings && settings[key] !== setting) {
+        this._overriddenLocalSettings[key] = settings[key];
+      }
+
+      settings[key] = setting;
+    }
+
+    this._appliedServerSettings = received;
     this.settings = settings;
     this.settingsVersion = typeof serverSettings?.version === "number" ? serverSettings.version : 0;
     this.notifySubscribers();

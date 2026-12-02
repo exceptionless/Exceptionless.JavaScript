@@ -229,6 +229,43 @@ describe("Server settings", () => {
     expect(config.settingsVersion).toBe(2);
   });
 
+  test("keeps local settings changed after server settings were applied", () => {
+    const config = new Configuration();
+    config.applyServerSettings(
+      new ServerSettings(
+        {
+          "@@error:TypeError": "false"
+        },
+        1
+      )
+    );
+
+    config.settings["@@log:*"] = "off";
+    config.applyServerSettings(new ServerSettings({}, 2));
+
+    expect(config.settings).toEqual({
+      "@@log:*": "off"
+    });
+  });
+
+  test("restores a local setting when the server stops overriding it", () => {
+    const config = new Configuration();
+    config.settings["@@log:*"] = "info";
+
+    config.applyServerSettings(
+      new ServerSettings(
+        {
+          "@@log:*": "off"
+        },
+        1
+      )
+    );
+    expect(config.settings["@@log:*"]).toBe("off");
+
+    config.applyServerSettings(new ServerSettings({}, 2));
+    expect(config.settings["@@log:*"]).toBe("info");
+  });
+
   test("ignores server settings that are not strings", () => {
     const config = new Configuration();
 
