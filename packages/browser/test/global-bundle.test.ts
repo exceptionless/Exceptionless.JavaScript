@@ -9,8 +9,12 @@ import type * as ExceptionlessBrowser from "../src/index.js";
 
 type GlobalWindow = JSDOM["window"] & { exceptionless?: typeof ExceptionlessBrowser };
 
+const distPath = resolve(dirname(fileURLToPath(import.meta.url)), "../dist");
+// These tests check the built bundles. Without a build they are skipped locally, but CI (which builds first) must run them.
+const bundlesMissing = !existsSync(resolve(distPath, "index.global.js")) && !process.env.CI;
+
 function loadClassicScript(fileName: string): GlobalWindow {
-  const filePath = resolve(dirname(fileURLToPath(import.meta.url)), "../dist", fileName);
+  const filePath = resolve(distPath, fileName);
   if (!existsSync(filePath)) {
     throw new Error(`${filePath} does not exist. Run "npm run build --workspace=packages/browser" first.`);
   }
@@ -26,7 +30,7 @@ function loadClassicScript(fileName: string): GlobalWindow {
   return dom.window;
 }
 
-describe("classic script bundle", () => {
+describe.skipIf(bundlesMissing)("classic script bundle", () => {
   test.each(["index.global.js", "index.global.min.js"])("%s exposes the SDK on window.exceptionless", async (fileName) => {
     const window = loadClassicScript(fileName);
 
