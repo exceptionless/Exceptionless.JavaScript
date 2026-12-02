@@ -20,9 +20,8 @@ export class ConsoleLog implements ILog {
   private log(level: keyof Console, message: string) {
     if (console) {
       const msg = `Exceptionless:${new Date().toISOString()} [${level}] ${message}`;
-      const logFn = console[level] as (msg: string) => void;
-      if (logFn) {
-        logFn(msg);
+      if (console[level]) {
+        (console[level] as (msg: string) => void).call(console, msg);
       } else if (console["log"]) {
         console["log"](msg);
       }
