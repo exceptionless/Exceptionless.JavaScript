@@ -1,3 +1,4 @@
+import { InnerErrorInfo, SimpleError } from "../../models/data/ErrorInfo.js";
 import { KnownEventDataKeys, LogLevel } from "../../models/Event.js";
 import { isMatch, startsWith, toBoolean } from "../../Utils.js";
 import { EventPluginContext } from "../../plugins/EventPluginContext.js";
@@ -16,12 +17,13 @@ export class EventExclusionPlugin implements IEventPlugin {
       const minLogLevel = this.getMinLogLevel(settings, ev.source);
       const logLevel = this.getLogLevel(ev.data && ev.data[KnownEventDataKeys.Level]);
 
-      if (logLevel !== -1 && (logLevel === 6 || logLevel < minLogLevel)) {
+      // A log without a recognized level is only excluded when logging is turned off for its source.
+      if (logLevel === -1 ? minLogLevel === 6 : logLevel === 6 || logLevel < minLogLevel) {
         log.info("Cancelling log event due to minimum log level.");
         context.cancelled = true;
       }
     } else if (ev.type === "error") {
-      let error = ev.data && ev.data[KnownEventDataKeys.Error];
+      let error: InnerErrorInfo | SimpleError | undefined = ev.data?.[KnownEventDataKeys.Error] ?? ev.data?.[KnownEventDataKeys.SimpleError];
       while (!context.cancelled && error) {
         if (this.getTypeAndSourceSetting(settings, ev.type, error.type, true) === false) {
           log.info(`Cancelling error from excluded exception type: ${<string>error.type}`);

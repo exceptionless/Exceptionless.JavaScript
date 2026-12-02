@@ -18,7 +18,7 @@ export class EventPluginManager {
       try {
         await plugin.startup(context);
       } catch (ex) {
-        context.log.error(`Error running plugin startup"${<string>plugin.name}": ${ex instanceof Error ? ex.message : ex + ""}`);
+        context.log.error(`Error running plugin startup "${<string>plugin.name}": ${getErrorMessage(ex)}`);
       }
     }
   }
@@ -32,7 +32,7 @@ export class EventPluginManager {
       try {
         await plugin.suspend(context);
       } catch (ex) {
-        context.log.error(`Error running plugin suspend"${<string>plugin.name}": ${ex instanceof Error ? ex.message : ex + ""}`);
+        context.log.error(`Error running plugin suspend "${<string>plugin.name}": ${getErrorMessage(ex)}`);
       }
     }
   }
@@ -50,8 +50,8 @@ export class EventPluginManager {
       try {
         await plugin.run(context);
       } catch (ex) {
-        context.cancelled = true;
-        context.log.error(`Error running plugin "${<string>plugin.name}": ${ex instanceof Error ? ex.message : ex + ""}. Discarding Event.`);
+        // A failing plugin must not drop the event; only an explicit context.cancelled does.
+        context.log.error(`Error running plugin "${<string>plugin.name}": ${getErrorMessage(ex)}. Continuing with the event.`);
       }
     }
   }
@@ -64,4 +64,8 @@ export class EventPluginManager {
     config.addPlugin(new EventExclusionPlugin());
     config.addPlugin(new SubmissionMethodPlugin());
   }
+}
+
+function getErrorMessage(ex: unknown): string {
+  return ex instanceof Error ? ex.message : ex + "";
 }

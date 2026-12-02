@@ -1,6 +1,19 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { endsWith, guid, isEmpty, isMatch, parseVersion, prune, randomNumber, startsWith, stringify, toBoolean } from "../src/Utils.js";
+import {
+  endsWith,
+  getCookies,
+  guid,
+  isEmpty,
+  isMatch,
+  parseQueryString,
+  parseVersion,
+  prune,
+  randomNumber,
+  startsWith,
+  stringify,
+  toBoolean
+} from "../src/Utils.js";
 
 describe("Utils", () => {
   function getObjectWithInheritedProperties(): unknown {
@@ -52,7 +65,7 @@ describe("Utils", () => {
       expect(actual).toStrictEqual(expected);
     });
 
-    test("array reference removes duplicated object references", () => {
+    test("array reference keeps shared object references", () => {
       type PropertyObject = { property: string };
       const propObject: PropertyObject = {
         property: "string"
@@ -62,10 +75,158 @@ describe("Utils", () => {
         {
           property: "string"
         },
-        undefined
+        {
+          property: "string"
+        }
       ];
       const actual = prune([propObject, propObject]);
       expect(actual).toStrictEqual(expected);
+    });
+
+    test("should keep shared object references that are not circular", () => {
+      const shared = {
+        property: "string"
+      };
+      expect(
+        prune({
+          a: shared,
+          b: shared,
+          list: [shared]
+        })
+      ).toStrictEqual({
+        a: {
+          property: "string"
+        },
+        b: {
+          property: "string"
+        },
+        list: [
+          {
+            property: "string"
+          }
+        ]
+      });
+    });
+
+    test("should prune arrays that contain themselves", () => {
+      const list: unknown[] = ["string"];
+      list.push(list);
+      expect(prune(list)).toStrictEqual(["string", undefined]);
+    });
+
+    test("should prune errors that reference themselves", () => {
+      const error = new Error("error") as Error & { self?: Error; nested?: { error: Error } };
+      error.self = error;
+      error.nested = {
+        error
+      };
+
+      expect(prune(error, 3)).toStrictEqual({
+        stack: error.stack,
+        message: "error",
+        self: undefined,
+        nested: {
+          error: undefined
+        }
+      });
+    });
+
+    test("should drop a property whose getter throws and keep the rest", () => {
+      const value = {
+        name: "value",
+        get broken(): string {
+          throw new Error("getter failed");
+        },
+        nested: {
+          ok: true
+        }
+      };
+
+      expect(prune(value)).toStrictEqual({
+        name: "value",
+        broken: undefined,
+        nested: {
+          ok: true
+        }
+      });
+    });
+
+    test("should drop a value whose toJSON throws and keep the rest", () => {
+      const value = {
+        name: "value",
+        broken: {
+          toJSON(): unknown {
+            throw new Error("toJSON failed");
+          }
+        }
+      };
+
+      expect(prune(value)).toStrictEqual({
+        name: "value",
+        broken: undefined
+      });
+    });
+
+    test("should drop a revoked proxy and keep the rest", () => {
+      const { proxy, revoke } = Proxy.revocable(
+        {
+          secret: "value"
+        },
+        {}
+      );
+      revoke();
+
+      expect(
+        prune({
+          name: "value",
+          proxy,
+          list: [proxy]
+        })
+      ).toStrictEqual({
+        name: "value",
+        proxy: undefined,
+        list: [undefined]
+      });
+    });
+
+    test("should stop toJSON chains that never end", () => {
+      const self = {
+        name: "self",
+        toJSON(): unknown {
+          return self;
+        }
+      };
+
+      let calls = 0;
+      const createChain = (): unknown => ({
+        toJSON(): unknown {
+          calls++;
+          return createChain();
+        }
+      });
+
+      expect(
+        prune({
+          name: "value",
+          self
+        })
+      ).toStrictEqual({
+        name: "value",
+        self: undefined
+      });
+      expect(
+        prune(
+          {
+            name: "value",
+            chain: createChain()
+          },
+          5
+        )
+      ).toStrictEqual({
+        name: "value",
+        chain: undefined
+      });
+      expect(calls).toBeLessThanOrEqual(5);
     });
 
     test("array cloned no object references", () => {
@@ -994,6 +1155,109 @@ describe("Utils", () => {
         };
         expect(stringify(event, ["*Address"])).toBe(JSON.stringify(event));
       });
+    });
+  });
+
+  describe("stringify unsafe values", () => {
+    test("should serialize an error with a throwing getter", () => {
+      const error = new Error("error");
+      Object.defineProperty(error, "details", {
+        enumerable: true,
+        get(): string {
+          throw new Error("getter failed");
+        }
+      });
+
+      expect(stringify(error, ["stack"])).toBe(
+        JSON.stringify({
+          message: "error"
+        })
+      );
+    });
+
+    test("should serialize a revoked proxy as undefined", () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+
+      expect(
+        stringify({
+          proxy,
+          name: "value"
+        })
+      ).toBe(
+        JSON.stringify({
+          name: "value"
+        })
+      );
+    });
+  });
+
+  describe("parseQueryString", () => {
+    test("should decode keys and values", () => {
+      expect(parseQueryString("first%20name=Blake%20N&empty=")).toStrictEqual({
+        "first name": "Blake N",
+        empty: ""
+      });
+    });
+
+    test("should keep malformed percent encoding instead of throwing", () => {
+      expect(parseQueryString("discount=100%&code=%E0%A4%A&ok=yes")).toStrictEqual({
+        discount: "100%",
+        code: "%E0%A4%A",
+        ok: "yes"
+      });
+    });
+
+    test("should only split on the first equals sign", () => {
+      expect(parseQueryString("token=abc==&expr=a=b")).toStrictEqual({
+        token: "abc==",
+        expr: "a=b"
+      });
+    });
+
+    test("should use an empty string for a key without a value", () => {
+      expect(parseQueryString("flag&other=1")).toStrictEqual({
+        flag: "",
+        other: "1"
+      });
+    });
+
+    test("should skip empty keys", () => {
+      expect(parseQueryString("&=value&a=1&&")).toStrictEqual({
+        a: "1"
+      });
+    });
+
+    test("should match exclusions against the decoded key", () => {
+      expect(parseQueryString("pass%77ord=secret&user=blake", ["password"])).toStrictEqual({
+        user: "blake"
+      });
+    });
+  });
+
+  describe("getCookies", () => {
+    test("should keep equals signs in cookie values", () => {
+      expect(getCookies("session=abc123==; theme=dark")).toStrictEqual({
+        session: "abc123==",
+        theme: "dark"
+      });
+    });
+
+    test("should decode cookie values and keep malformed encoding", () => {
+      expect(getCookies("name=Blake%20N; discount=100%")).toStrictEqual({
+        name: "Blake N",
+        discount: "100%"
+      });
+    });
+
+    test("should match exclusions against the decoded name", () => {
+      expect(getCookies("pass%77ord=secret; user=blake", ["password"])).toStrictEqual({
+        user: "blake"
+      });
+    });
+
+    test("should return null when there are no cookies", () => {
+      expect(getCookies("")).toBeNull();
     });
   });
 

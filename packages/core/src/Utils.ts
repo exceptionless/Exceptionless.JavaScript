@@ -18,13 +18,36 @@ export function getCookies(cookies: string, exclusions?: string[]): Record<strin
 
   const parts: string[] = (cookies || "").split("; ");
   for (const part of parts) {
-    const cookie: string[] = part.split("=");
-    if (!isMatch(cookie[0], exclusions || [])) {
-      result[cookie[0]] = cookie[1];
+    const [name, value] = splitKeyValuePair(part);
+    if (name && !isMatch(name, exclusions || [])) {
+      result[name] = value;
     }
   }
 
   return !isEmpty(result) ? result : null;
+}
+
+/**
+ * Splits a `key=value` pair on the first `=` and decodes both parts. A pair without a value yields an empty string.
+ */
+function splitKeyValuePair(pair: string): [string, string] {
+  const separatorIndex = pair.indexOf("=");
+  if (separatorIndex === -1) {
+    return [safeDecodeURIComponent(pair), ""];
+  }
+
+  return [safeDecodeURIComponent(pair.slice(0, separatorIndex)), safeDecodeURIComponent(pair.slice(separatorIndex + 1))];
+}
+
+/**
+ * Decodes a URI component, returning the original text when it is not valid percent encoding.
+ */
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function getSecureCrypto(): Crypto | null {
@@ -184,9 +207,9 @@ export function parseQueryString(query: string, exclusions?: string[]): Record<s
 
   const result: Record<string, string> = {};
   for (const pair of pairs) {
-    const parts = pair.split("=");
-    if (!exclusions || !isMatch(parts[0], exclusions)) {
-      result[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1]);
+    const [key, value] = splitKeyValuePair(pair);
+    if (key && (!exclusions || !isMatch(key, exclusions))) {
+      result[key] = value;
     }
   }
 
@@ -312,11 +335,11 @@ export function endsWith(input: string, suffix: string): boolean {
  * 2. If the value is a function or unsupported type it will be return undefined.
  * 3. If the value is an array, it will be pruned to the specified depth.
  * 4. If the value is an object, it will be pruned to the specified depth and
- *    a. If the object is a Circular Reference it will return undefined.
+ *    a. If the object is a Circular Reference (it contains itself, including through arrays and errors) it will return undefined. Repeated references that are not circular are kept.
  *    b. If the object is a Map, it will be converted to an object. Some data loss might occur if map keys are object types as last in wins.
  *    c. If the object is a Set, it will be converted to an array.
  *    d. If the object contains prototype properties, they will be picked up.
- *    e. If the object contains a toJSON function, it will be called and it's value will be normalized.
+ *    e. If the object contains a toJSON function, it will be called and it's value will be normalized. Nested toJSON calls count against the depth.
  *    f. If the object is is not iterable or cloneable (e.g., WeakMap, WeakSet, etc.), it will return undefined.
  *    g. If a symbol property is encountered, it will be converted to a string representation and could overwrite existing object keys.
  * 5. If the value is an Error, we will treat it as an object.
@@ -324,6 +347,7 @@ export function endsWith(input: string, suffix: string): boolean {
  * 7. If the value is a Regexp, Symbol we will convert it to the string representation.
  * 8. BigInt and other typed arrays will be converted to a string unless number type works.
  * 9. All other values will be returned as undefined (E.g., Buffer, DataView, Promises, Generators etc..)
+ * 10. If reading a value throws (e.g., a throwing getter or toJSON, or a revoked Proxy), that value will return undefined and the rest of the object is kept.
  */
 export function prune(value: unknown, depth: number = 10): unknown {
   function isUnsupportedType(value: unknown): boolean {
@@ -358,7 +382,7 @@ export function prune(value: unknown, depth: number = 10): unknown {
     return false;
   }
 
-  function normalizeValue(value: unknown): unknown {
+  function normalizeValue(value: unknown, toJSONDepth: number): unknown {
     function hasToJSONFunction(value: unknown): value is { toJSON: () => unknown } {
       return value !== null && typeof value === "object" && typeof (value as { toJSON?: unknown }).toJSON === "function";
     }
@@ -399,8 +423,12 @@ export function prune(value: unknown, depth: number = 10): unknown {
       }
 
       if (hasToJSONFunction(value)) {
-        // NOTE: We are not checking for circular references or overflow
-        return normalizeValue(value.toJSON());
+        // Each toJSON call counts against the depth so a toJSON that returns itself or another toJSON object terminates.
+        if (toJSONDepth > depth) {
+          return undefined;
+        }
+
+        return normalizeValue(value.toJSON(), toJSONDepth + 1);
       }
 
       return value;
@@ -413,13 +441,7 @@ export function prune(value: unknown, depth: number = 10): unknown {
     return value;
   }
 
-  function pruneImpl(
-    value: unknown,
-    maxDepth: number,
-    currentDepth: number = 10,
-    seen: WeakSet<object> = new WeakSet(),
-    parentIsArray: boolean = false
-  ): unknown {
+  function pruneImpl(value: unknown, maxDepth: number, currentDepth: number = 10, ancestors: Set<object> = new Set(), parentIsArray: boolean = false): unknown {
     if (value === null || value === undefined) {
       return value;
     }
@@ -428,55 +450,83 @@ export function prune(value: unknown, depth: number = 10): unknown {
       return undefined;
     }
 
-    if (isUnsupportedType(value)) {
-      return undefined;
-    }
-
-    const normalizedValue = normalizeValue(value);
-    if (typeof normalizedValue === "object") {
-      if (currentDepth == maxDepth) {
-        return undefined;
-      }
-
-      if (Array.isArray(normalizedValue)) {
-        // Treat an object inside of an array as a single level
-        const depth: number = parentIsArray ? currentDepth + 1 : currentDepth;
-        return normalizedValue.map((e) => pruneImpl(e, maxDepth, depth, seen, true));
-      }
-
-      if (normalizedValue instanceof Date) {
-        return normalizedValue;
-      }
-
-      // Check for circular references
-      if (Object.prototype.toString.call(normalizedValue) === "[object Object]") {
-        if (seen.has(normalizedValue as object)) {
+    // Only the objects on the current path are tracked, so a value referenced more than once is kept unless it contains itself.
+    const pathEntries: object[] = [];
+    try {
+      if (typeof value === "object") {
+        if (ancestors.has(value)) {
           return undefined;
         }
 
-        seen.add(normalizedValue as object);
+        ancestors.add(value);
+        pathEntries.push(value);
       }
 
-      const keys = new Set<PropertyKey>([...Object.getOwnPropertyNames(normalizedValue), ...Object.getOwnPropertySymbols(normalizedValue)]);
-      // Loop over and add any inherited prototype properties
-      for (const key in normalizedValue) {
-        keys.add(key);
+      if (isUnsupportedType(value)) {
+        return undefined;
       }
 
-      type NonSymbolPropertyKey = Exclude<PropertyKey, symbol>;
-      const result: Record<NonSymbolPropertyKey, unknown> = {};
-      for (const key of keys) {
-        // Normalize the key so Symbols are converted to strings.
-        const normalizedKey = normalizeValue(key) as NonSymbolPropertyKey;
+      const normalizedValue = normalizeValue(value, currentDepth);
+      if (normalizedValue !== null && typeof normalizedValue === "object") {
+        if (currentDepth == maxDepth) {
+          return undefined;
+        }
 
-        const objectValue = (normalizedValue as { [index: PropertyKey]: unknown })[key];
-        result[normalizedKey] = pruneImpl(objectValue, maxDepth, currentDepth + 1, seen);
+        if (normalizedValue !== value) {
+          if (ancestors.has(normalizedValue)) {
+            return undefined;
+          }
+
+          ancestors.add(normalizedValue);
+          pathEntries.push(normalizedValue);
+        }
+
+        if (Array.isArray(normalizedValue)) {
+          // Treat an object inside of an array as a single level
+          const depth: number = parentIsArray ? currentDepth + 1 : currentDepth;
+          return normalizedValue.map((e) => pruneImpl(e, maxDepth, depth, ancestors, true));
+        }
+
+        if (normalizedValue instanceof Date) {
+          return normalizedValue;
+        }
+
+        const keys = new Set<PropertyKey>([...Object.getOwnPropertyNames(normalizedValue), ...Object.getOwnPropertySymbols(normalizedValue)]);
+        // Loop over and add any inherited prototype properties
+        for (const key in normalizedValue) {
+          keys.add(key);
+        }
+
+        type NonSymbolPropertyKey = Exclude<PropertyKey, symbol>;
+        const result: Record<NonSymbolPropertyKey, unknown> = {};
+        for (const key of keys) {
+          // Normalize the key so Symbols are converted to strings.
+          const normalizedKey = normalizeValue(key, currentDepth) as NonSymbolPropertyKey;
+
+          let objectValue: unknown;
+          try {
+            objectValue = (normalizedValue as { [index: PropertyKey]: unknown })[key];
+          } catch {
+            // Drop properties whose getter throws.
+            result[normalizedKey] = undefined;
+            continue;
+          }
+
+          result[normalizedKey] = pruneImpl(objectValue, maxDepth, currentDepth + 1, ancestors);
+        }
+
+        return result;
       }
 
-      return result;
+      return normalizedValue;
+    } catch {
+      // Drop values that cannot be read, such as a throwing toJSON or a revoked Proxy.
+      return undefined;
+    } finally {
+      for (const entry of pathEntries) {
+        ancestors.delete(entry);
+      }
     }
-
-    return normalizedValue;
   }
 
   if (depth < 0) {

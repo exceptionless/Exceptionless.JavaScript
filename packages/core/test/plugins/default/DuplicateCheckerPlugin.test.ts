@@ -96,6 +96,42 @@ describe("DuplicateCheckerPlugin", () => {
     expect(contextOfSecondRun.cancelled).not.toBe(true);
   });
 
+  const runSimple = async (message: string, stackTrace: string): Promise<EventPluginContext> => {
+    const context = new EventPluginContext(
+      client,
+      {
+        type: "error",
+        data: {
+          "@simple_error": {
+            type: "TypeError",
+            message,
+            stack_trace: stackTrace
+          }
+        }
+      },
+      new EventContext()
+    );
+
+    await plugin.run(context);
+    return context;
+  };
+
+  test("should ignore duplicate simple error within window", async () => {
+    const stack = "TypeError: This is a test\n    at createException (index.js:1:50)";
+    const contextOfFirstRun = await runSimple("This is a test", stack);
+    expect(contextOfFirstRun.cancelled).toBe(false);
+
+    const contextOfSecondRun = await runSimple("This is a test", stack);
+    expect(contextOfSecondRun.cancelled).toBe(true);
+  });
+
+  test("shouldn't ignore different simple error within window", async () => {
+    await runSimple("This is a test", "TypeError: This is a test\n    at createException (index.js:1:50)");
+    const contextOfSecondRun = await runSimple("This is a test", "TypeError: This is a test\n    at createException2 (index.js:1:50)");
+
+    expect(contextOfSecondRun.cancelled).toBe(false);
+  });
+
   test("shouldn't ignore duplicate after window", async () => {
     await run(Exception1StackTrace);
 
