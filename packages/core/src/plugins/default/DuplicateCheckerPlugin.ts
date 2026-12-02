@@ -1,4 +1,4 @@
-import { InnerErrorInfo } from "../../models/data/ErrorInfo.js";
+import { InnerErrorInfo, SimpleError } from "../../models/data/ErrorInfo.js";
 import { KnownEventDataKeys } from "../../models/Event.js";
 import { allowProcessToExitWithoutWaitingForTimerOrInterval, getHashCode } from "../../Utils.js";
 import { EventPluginContext } from "../../plugins/EventPluginContext.js";
@@ -33,7 +33,7 @@ export class DuplicateCheckerPlugin implements IEventPlugin {
   }
 
   public run(context: EventPluginContext): Promise<void> {
-    function calculateHashCode(error: InnerErrorInfo | undefined): number {
+    function calculateHashCode(error: InnerErrorInfo | SimpleError | undefined): number {
       let hash = 0;
       while (error) {
         if (error.message && error.message.length) {
@@ -49,7 +49,7 @@ export class DuplicateCheckerPlugin implements IEventPlugin {
       return hash;
     }
 
-    const error = context.event.data?.[KnownEventDataKeys.Error];
+    const error = context.event.data?.[KnownEventDataKeys.Error] ?? context.event.data?.[KnownEventDataKeys.SimpleError];
     const hashCode = calculateHashCode(error);
     if (hashCode) {
       const count = context.event.count || 1;
