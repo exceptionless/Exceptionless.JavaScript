@@ -1,6 +1,6 @@
 # @exceptionless/node
 
-Use for Node.js scripts, CLIs, workers, Express, Next.js server runtime, SvelteKit server hooks, and serverless functions.
+Use for Node.js scripts, CLIs, workers, Express, Next.js server runtime, and serverless functions.
 
 Docs:
 
@@ -66,10 +66,6 @@ import { Exceptionless } from "@exceptionless/node";
 
 await Exceptionless.processQueue();
 ```
-
-## SvelteKit 3
-
-Configure the adapter through the `sveltekit` plugin in `vite.config.js`; hook types are exported from `@sveltejs/kit/hooks`. SvelteKit 3 calls error hooks for expected application and framework errors as well as unexpected errors, so inspect `kind` and report `unknown` errors as exceptions when preserving the previous behavior. Use `@exceptionless/browser` in `hooks.client.js` and `@exceptionless/node` in `hooks.server.js`. Keep the client hook synchronous when it reports in the background so it also works during rendering. The complete example is in `example/svelte-kit`.
 
 ## Source Anchors
 

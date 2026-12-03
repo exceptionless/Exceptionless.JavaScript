@@ -10,7 +10,16 @@ Exceptionless.startup((c) => {
 
 /** @type {import("@sveltejs/kit/hooks").HandleServerError} */
 export const handleError = async ({ error, kind }) => {
-  if (kind === "unknown") {
-    await Exceptionless.submitException(toError(error)).catch(console.error);
+  console.log("server error handler");
+  try {
+    const builder =
+      kind === "unknown" ? Exceptionless.createUnhandledException(toError(error), "sveltekit.server") : Exceptionless.createException(toError(error.message));
+    builder.setProperty("sveltekit.kind", kind);
+    if (kind !== "unknown") {
+      builder.setProperty("status", error.status);
+    }
+    await builder.submit();
+  } catch (submissionError) {
+    console.error("Exceptionless failed to report the server error", submissionError);
   }
 };
