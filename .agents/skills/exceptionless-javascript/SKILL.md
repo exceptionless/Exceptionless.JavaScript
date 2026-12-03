@@ -30,7 +30,7 @@ Read only the references needed for the request. Start with the runtime for setu
 
 ## Rules
 
-- Use `Exceptionless.startup(...)` once during app startup. `startup()` with no args is used later by lifecycle plugins to resume timers/queue processing.
+- Use `Exceptionless.startup(...)` once during app startup. The first call that leaves a valid API key configures the client, including when `config.apiKey` was set beforehand and `startup()` gets no arguments; later calls only resume timers and queue processing, and configuration passed to them is ignored with a warning.
 - Use the singleton from the platform package when automatic capture matters. Create `ExceptionlessClient` manually only for custom pipelines or tests.
 - For React Native or Expo apps, use `@exceptionless/react-native`; do not substitute `@exceptionless/browser` or `@exceptionless/react`.
 - In Expo, add `@exceptionless/react-native/expo-plugin` when native iOS crash reporting is expected. Expo Go can report JavaScript errors but cannot load the native crash reporter.
@@ -38,7 +38,7 @@ Read only the references needed for the request. Start with the runtime for setu
 - `markAsCritical()` marks the event critical; `markAsCritical(false)` leaves tags unchanged.
 - `config.serverUrl` also sets `configServerUrl` and `heartbeatServerUrl`; assign custom endpoint overrides after setting `serverUrl`.
 - Use lowercase log levels in new snippets: `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"`, `"fatal"`, `"off"`.
-- For short-lived Node/serverless work, call `await Exceptionless.processQueue()` after critical submissions.
+- For short-lived Node/serverless work, call `await Exceptionless.processQueue()` after critical submissions. If a send is already in progress, it waits for that send to finish.
 
 ## Integrator Guidance
 

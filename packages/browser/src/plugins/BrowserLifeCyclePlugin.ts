@@ -13,12 +13,20 @@ export class BrowserLifeCyclePlugin implements IEventPlugin {
 
     this._client = context.client;
 
-    globalThis.addEventListener("beforeunload", () => {
+    // pagehide fires reliably on mobile and doesn't stop the page from entering the back/forward cache, unlike beforeunload.
+    globalThis.addEventListener("pagehide", () => {
       if (this._client?.config.sessionsEnabled) {
         void this._client?.submitSessionEnd();
       }
 
       void this._client?.suspend();
+    });
+
+    // A page restored from the back/forward cache starts a new session.
+    globalThis.addEventListener("pageshow", (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        void this._client?.startup();
+      }
     });
 
     document.addEventListener("visibilitychange", () => {

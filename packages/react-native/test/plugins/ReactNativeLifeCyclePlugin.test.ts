@@ -34,7 +34,7 @@ describe("ReactNativeLifeCyclePlugin", () => {
       log: client.config.services.log
     });
 
-    expect(addEventListenerSpy).toHaveBeenCalledWith("beforeunload", expect.any(Function));
+    expect(addEventListenerSpy).toHaveBeenCalledWith("pagehide", expect.any(Function));
 
     addEventListenerSpy.mockRestore();
     Object.defineProperty(Platform, "OS", {
@@ -60,8 +60,8 @@ describe("ReactNativeLifeCyclePlugin", () => {
       log: client.config.services.log
     });
 
-    const beforeUnloadCalls = addEventListenerSpy.mock.calls.filter(([event]) => event === "beforeunload");
-    expect(beforeUnloadCalls).toHaveLength(1);
+    const pageHideCalls = addEventListenerSpy.mock.calls.filter(([event]) => event === "pagehide");
+    expect(pageHideCalls).toHaveLength(1);
 
     addEventListenerSpy.mockRestore();
     Object.defineProperty(Platform, "OS", {

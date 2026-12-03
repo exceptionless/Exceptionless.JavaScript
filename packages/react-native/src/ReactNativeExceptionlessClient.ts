@@ -12,7 +12,7 @@ export class ReactNativeExceptionlessClient extends ExceptionlessClient {
   public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
     const config = this.config;
 
-    if (configurationOrApiKey && !this._initialized) {
+    if (!this._initialized) {
       this.configureStorage(config);
 
       if (Platform.OS === "ios") {
