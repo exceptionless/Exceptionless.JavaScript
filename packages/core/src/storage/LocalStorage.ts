@@ -1,10 +1,17 @@
 import { IStorage } from "../storage/IStorage.js";
 
+export const withQueueLock = Symbol("withQueueLock");
+
 export class LocalStorage implements IStorage {
   constructor(
     private prefix: string = "exceptionless-",
     private storage: Storage = globalThis.localStorage
   ) {}
+
+  public [withQueueLock]<T>(action: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request(`exceptionless:queue:${this.prefix}`, action) : action();
+  }
 
   public length(): Promise<number> {
     return Promise.resolve(this.getKeys().length);
