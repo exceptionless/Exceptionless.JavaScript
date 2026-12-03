@@ -32,6 +32,9 @@ This matters most for Node scripts, CLIs, serverless handlers, route handlers, t
 
 `processQueue()` sends every queued batch until the queue is empty or a submission fails. After a failed submission (network error, timeout after 30 seconds, `429`, `503`, or `5xx`) the queue keeps the events and pauses for 5 minutes; `processQueue()` does nothing during the pause. Authentication failures pause for 15 minutes and a `400` or `404` for 4 hours; those batches are discarded. Submissions small enough for the browser `keepalive` budget can finish after the page is hidden or closed.
 
+Overlapping `processQueue()` calls wait for the same delivery run. Asynchronous `onEventsPosted` callbacks can call `processQueue()` themselves. Callbacks for successive batches may overlap. Browser clients using persisted local storage coordinate submissions across same-origin tabs when Web Locks are available. Without Web Locks, overlapping tabs may submit the same event.
+
+
 ## Privacy Filters
 
 If expected data is absent from an event, check `includePrivateInformation`, `includeHeaders`, `includeCookies`, `includePostData`, `includeQueryString`, and `dataExclusions`.
