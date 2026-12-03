@@ -12,6 +12,6 @@ export interface IEventQueue {
   suspend(): Promise<void>;
   /** Suspends processing of events for a specific duration */
   suspendProcessing(durationInMinutes?: number, discardFutureQueuedItems?: boolean, clearQueue?: boolean): Promise<void>;
-  // TODO: See if this makes sense.
+  /** Notifies handlers after each submission. Queue processing continues while asynchronous handlers are pending. */
   onEventsPosted(handler: (events: Event[], response: Response) => Promise<void>): void;
 }

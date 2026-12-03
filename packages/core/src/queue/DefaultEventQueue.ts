@@ -2,6 +2,7 @@ import { Configuration } from "../configuration/Configuration.js";
 import { ILog } from "../logging/ILog.js";
 import { Event } from "../models/Event.js";
 import { IEventQueue } from "../queue/IEventQueue.js";
+import { LocalStorage, withQueueLock } from "../storage/LocalStorage.js";
 import { Response } from "../submission/Response.js";
 import { allowProcessToExitWithoutWaitingForTimerOrInterval, guid } from "../Utils.js";
 
@@ -46,7 +47,6 @@ export class DefaultEventQueue implements IEventQueue {
    * @private
    */
   private _processing: Promise<void> | undefined;
-  private _notifyingHandlers = false;
 
   /**
    * Processes the queue every xx seconds.
@@ -96,9 +96,7 @@ export class DefaultEventQueue implements IEventQueue {
     const { log } = this.config.services;
 
     if (this._processing) {
-      // Callers such as flush() need to wait for the run that is already sending events. An onEventsPosted
-      // handler calling back into the queue is part of that run, so it must not wait for it.
-      return this._notifyingHandlers ? Promise.resolve() : this._processing;
+      return this._processing;
     }
 
     log.trace("Processing queue...");
@@ -137,21 +135,18 @@ export class DefaultEventQueue implements IEventQueue {
       // Send batches until the queue is empty or a submission fails. Events enqueued while sending are picked up too.
       let batchSize = Math.max(1, this.config.submissionBatchSize);
       while (this._queue.length > 0 && this.config.enabled && this.config.isValid && !this.isQueueProcessingSuspended()) {
-        const items = await this.getNextBatch(batchSize);
-        if (items.length === 0) {
+        const storage = this.config.services.storage;
+        const batch =
+          this.config.usePersistedQueueStorage && storage instanceof LocalStorage
+            ? await storage[withQueueLock](() => this.submitBatch(batchSize))
+            : await this.submitBatch(batchSize);
+        if (!batch) {
           continue;
         }
 
-        log.info(`Sending ${items.length} events to ${this.config.serverUrl}`);
-        const events = items.map((i) => i.event);
-        const response = await this.config.services.submissionClient.submitEvents(events);
-        const result = await this.processSubmissionResponse(response, items, batchSize);
-        this._notifyingHandlers = true;
-        try {
-          await this.eventsPosted(events, response);
-        } finally {
-          this._notifyingHandlers = false;
-        }
+        const { events, response, result } = batch;
+        // A handler can await this queue run. Delivery must continue independently of its completion.
+        void this.eventsPosted(events, response);
 
         if (result.retryWithBatchSize) {
           batchSize = result.retryWithBatchSize;
@@ -165,6 +160,24 @@ export class DefaultEventQueue implements IEventQueue {
       log.error(`Error processing queue: ${ex instanceof Error ? ex.message : ex + ""}`);
       await this.suspendProcessing();
     }
+  }
+
+  private async submitBatch(batchSize: number): Promise<{ events: Event[]; response: Response; result: SubmissionResult } | undefined> {
+    const items = await this.getNextBatch(batchSize);
+    // A tab can disable or suspend the client while this batch is waiting for another tab's lock.
+    if (items.length === 0 || !this.config.enabled || !this.config.isValid || this.isQueueProcessingSuspended()) {
+      return undefined;
+    }
+
+    this.config.services.log.info(`Sending ${items.length} events to ${this.config.serverUrl}`);
+    const events = items.map((item) => item.event);
+    const response = await this.config.services.submissionClient.submitEvents(events);
+    const result = await this.processSubmissionResponse(response, items, batchSize);
+    return {
+      events,
+      response,
+      result
+    };
   }
 
   public startup(): Promise<void> {
@@ -215,7 +228,11 @@ export class DefaultEventQueue implements IEventQueue {
       try {
         await handler(events, response);
       } catch (ex) {
-        this.config.services.log.error(`Error calling onEventsPosted handler: ${ex instanceof Error ? ex.message : ex + ""}`);
+        try {
+          this.config.services.log.error(`Error calling onEventsPosted handler: ${ex instanceof Error ? ex.message : String(ex)}`);
+        } catch {
+          // A custom logger or thrown value can itself throw. Continue notifying the remaining handlers.
+        }
       }
     }
   }

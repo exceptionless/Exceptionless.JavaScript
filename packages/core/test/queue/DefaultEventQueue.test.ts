@@ -9,6 +9,17 @@ import { ISubmissionClient } from "../../src/submission/ISubmissionClient.js";
 import { Response } from "../../src/submission/Response.js";
 import { delay } from "../helpers.js";
 
+function signal(): { wait: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    wait,
+    release
+  };
+}
+
 describe("DefaultEventQueue", () => {
   let config: Configuration;
 
@@ -208,6 +219,73 @@ describe("DefaultEventQueue submission", () => {
     await config.services.queue.process();
 
     expect(client.submittedReferenceIds).toEqual(["event-0002"]);
+  });
+
+  test("concurrent queues sharing localStorage submit a persisted event once with Web Locks", async () => {
+    // Arrange
+    config.useLocalStorage();
+    const otherQueue = new DefaultEventQueue(config);
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    const held = new Map<string, Promise<unknown>>();
+    vi.stubGlobal("navigator", {
+      locks: {
+        async request(name: string, action: () => Promise<unknown>) {
+          const previous = held.get(name);
+          const done = signal();
+          held.set(name, done.wait);
+          await previous;
+          try {
+            return await action();
+          } finally {
+            done.release();
+          }
+        }
+      }
+    });
+
+    try {
+      // Act
+      await Promise.all([config.services.queue.process(), otherQueue.process()]);
+
+      // Assert
+      expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+      expect(await storedQueueKeys()).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("disabling a client while it waits for the storage lock preserves its queued events", async () => {
+    // Arrange
+    config.useLocalStorage();
+    const requested = signal();
+    const available = signal();
+    vi.stubGlobal("navigator", {
+      locks: {
+        async request(_name: string, action: () => Promise<unknown>) {
+          requested.release();
+          await available.wait;
+          return action();
+        }
+      }
+    });
+
+    try {
+      await config.services.queue.enqueue(createEvent("event-0001"));
+
+      // Act
+      const processing = config.services.queue.process();
+      await requested.wait;
+      config.enabled = false;
+      available.release();
+      await processing;
+
+      // Assert
+      expect(client.submissions).toHaveLength(0);
+      expect(await storedQueueKeys()).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("gives queue entries from the same millisecond distinct keys", async () => {
@@ -413,6 +491,51 @@ describe("DefaultEventQueue submission", () => {
     await Promise.all([first, second]);
     expect(secondFinished).toBe(true);
     expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
+  test("an independent process call waits for delivery while an async handler reenters the queue", async () => {
+    // Arrange
+    config.submissionBatchSize = 1;
+    const { queue } = config.services;
+    const handlerStarted = signal();
+    const resumeHandler = signal();
+    const handlerDone = signal();
+    const secondSubmission = signal();
+    const submit = client.submitEvents.bind(client);
+    vi.spyOn(client, "submitEvents").mockImplementation(async (events) => {
+      if (events[0].reference_id === "event-0002") {
+        await secondSubmission.wait;
+      }
+      return submit(events);
+    });
+    queue.onEventsPosted(async (events) => {
+      if (events[0].reference_id === "event-0001") {
+        handlerStarted.release();
+        await resumeHandler.wait;
+        await queue.process();
+        handlerDone.release();
+      }
+    });
+    await queue.enqueue(createEvent("event-0001"));
+    await queue.enqueue(createEvent("event-0002"));
+
+    // Act
+    const first = queue.process();
+    await handlerStarted.wait;
+    let externalFinished = false;
+    async function processIndependently(): Promise<void> {
+      await queue.process();
+      externalFinished = true;
+    }
+    const external = processIndependently();
+    resumeHandler.release();
+    await delay(0);
+
+    // Assert
+    expect(externalFinished).toBe(false);
+    secondSubmission.release();
+    await Promise.all([first, external, handlerDone.wait]);
+    expect(client.submittedReferenceIds).toEqual(["event-0001", "event-0002"]);
   });
 
   test("an onEventsPosted handler that processes the queue does not wait for its own run", async () => {
