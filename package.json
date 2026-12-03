@@ -49,11 +49,14 @@
     "fsevents@2.3.3": false
   },
   "overrides": {
-    "@sveltejs/kit": {
-      "cookie": "0.7.2"
+    "@expo/fingerprint": {
+      "minimatch": "11.0.9"
     },
     "xcode": {
       "uuid": "11.1.1"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.9"
     }
   }
 }

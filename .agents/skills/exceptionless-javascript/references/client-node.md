@@ -1,6 +1,6 @@
 # @exceptionless/node
 
-Use for Node.js scripts, CLIs, workers, Express, Next.js server runtime, SvelteKit server hooks, and serverless functions.
+Use for Node.js scripts, CLIs, workers, Express, Next.js server runtime, and serverless functions.
 
 Docs:
 
