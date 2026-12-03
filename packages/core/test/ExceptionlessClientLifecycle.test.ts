@@ -114,6 +114,54 @@ describe("ExceptionlessClient lifecycle", () => {
     expect(client.config.apiKey).toBe("UNIT_TEST_API_KEY");
   });
 
+  test("concurrent startups share the session start", async () => {
+    // Arrange
+    const { client, enqueued } = createClient();
+    track(client);
+    client.config.apiKey = "UNIT_TEST_API_KEY";
+    client.config.useSessions(false, undefined, true);
+
+    // Act
+    await Promise.all([client.startup(), client.startup()]);
+
+    // Assert
+    expect(enqueued.filter((event) => event.type === "session")).toHaveLength(1);
+  });
+
+  test("a cancelled start after session expiry can be retried", async () => {
+    // Arrange
+    vi.useFakeTimers({
+      toFake: ["Date"]
+    });
+    const { client, enqueued } = createClient();
+    track(client);
+    client.config.apiKey = "UNIT_TEST_API_KEY";
+    client.config.useSessions(false, undefined, true);
+    await client.startup();
+    await client.suspend();
+    vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+    let attempts = 0;
+    client.config.addPlugin({
+      name: "CancelFirstStart",
+      priority: 1,
+      run(context) {
+        if (context.event.type === "session") {
+          context.cancelled = ++attempts === 1;
+        }
+        return Promise.resolve();
+      }
+    });
+
+    // Act
+    await Promise.all([client.startup(), client.startup()]);
+    expect(attempts).toBe(1);
+    await client.startup();
+
+    // Assert
+    expect(attempts).toBe(2);
+    expect(enqueued.filter((event) => event.type === "session")).toHaveLength(2);
+  });
+
   test("resuming after a short suspension continues the current session", async () => {
     const { client, enqueued } = createClient();
     track(client);

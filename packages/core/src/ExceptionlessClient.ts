@@ -13,6 +13,7 @@ export class ExceptionlessClient {
   private _intervalId: ReturnType<typeof setInterval> | undefined;
   private _timeoutId: ReturnType<typeof setTimeout> | undefined;
   private _sessionActive = false;
+  private _startingSession: Promise<EventPluginContext> | undefined;
   private _suspendedAt: number | undefined;
   /** The server closes sessions that have had no activity for this long. */
   private readonly SESSION_INACTIVE_PERIOD = 5 * 60 * 1000;
@@ -66,8 +67,15 @@ export class ExceptionlessClient {
     const suspendedAt = this._suspendedAt;
     this._suspendedAt = undefined;
     const sessionExpired = suspendedAt !== undefined && Date.now() - suspendedAt > this.SESSION_INACTIVE_PERIOD;
-    if (this.config.sessionsEnabled && (!this._sessionActive || sessionExpired)) {
-      await this.submitSessionStart();
+    if (sessionExpired) {
+      this._sessionActive = false;
+    }
+
+    if (this.config.sessionsEnabled && !this._sessionActive) {
+      this._startingSession ??= this.submitSessionStart().finally(() => {
+        this._startingSession = undefined;
+      });
+      await this._startingSession;
     }
   }
 
