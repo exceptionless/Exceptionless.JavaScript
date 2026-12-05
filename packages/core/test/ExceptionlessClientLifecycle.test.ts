@@ -128,6 +128,56 @@ describe("ExceptionlessClient lifecycle", () => {
     expect(enqueued.filter((event) => event.type === "session")).toHaveLength(1);
   });
 
+  test("concurrent resumes replace a pending session that ended", async () => {
+    // Arrange
+    const { client, enqueued, submissionClient } = createClient();
+    track(client);
+    client.config.apiKey = "UNIT_TEST_API_KEY";
+    client.config.useSessions(false, undefined, true);
+    let startReached!: () => void;
+    const starting = new Promise<void>((resolve) => {
+      startReached = resolve;
+    });
+    let releaseStart!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseStart = resolve;
+    });
+    let starts = 0;
+    client.config.addPlugin({
+      name: "HoldFirstSession",
+      priority: 30,
+      async run(context) {
+        if (context.event.type === "session" && ++starts === 1) {
+          startReached();
+          await gate;
+        }
+      }
+    });
+
+    // Act
+    const first = client.startup();
+    await starting;
+    const firstId = client.config.currentSessionIdentifier;
+    await client.submitSessionEnd(firstId);
+    const resumes = Promise.all([client.startup(), client.startup()]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const startsBeforeRelease = starts;
+    releaseStart();
+    await Promise.all([first, resumes]);
+    await client.startup();
+
+    // Assert
+    expect(startsBeforeRelease).toBe(1);
+    expect(submissionClient.heartbeats).toContainEqual({
+      id: firstId,
+      close: true
+    });
+    const sessions = enqueued.filter((event) => event.type === "session");
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0].reference_id).toBe(firstId);
+    expect(sessions[1].reference_id).not.toBe(firstId);
+  });
+
   test("a cancelled start after session expiry can be retried", async () => {
     // Arrange
     vi.useFakeTimers({

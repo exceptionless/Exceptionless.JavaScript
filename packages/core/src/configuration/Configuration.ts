@@ -20,12 +20,16 @@ import { IStorage } from "../storage/IStorage.js";
 import { LocalStorage } from "../storage/LocalStorage.js";
 import { ServerSettings } from "../configuration/SettingsManager.js";
 
+export const initialStorage = Symbol("initialStorage");
+
 export class Configuration {
+  public readonly [initialStorage] = new InMemoryStorage();
+
   constructor() {
     this.services = {
       lastReferenceIdManager: new DefaultLastReferenceIdManager(),
       log: new NullLog(),
-      storage: new InMemoryStorage(),
+      storage: this[initialStorage],
       queue: new DefaultEventQueue(this),
       submissionClient: new DefaultSubmissionClient(this)
     };

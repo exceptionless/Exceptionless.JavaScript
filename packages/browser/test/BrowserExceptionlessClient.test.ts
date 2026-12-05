@@ -1,8 +1,30 @@
+import { Configuration, InMemoryStorage } from "@exceptionless/core";
 import { describe, expect, test } from "vitest";
 
 import { BrowserExceptionlessClient } from "../src/BrowserExceptionlessClient.js";
 
 describe("BrowserExceptionlessClient", () => {
+  test("keeps caller-supplied storage and configures runtime plugins on argumentless startup", async () => {
+    // Arrange
+    const config = new Configuration();
+    const storage = new InMemoryStorage();
+    config.services.storage = storage;
+    config.apiKey = "UNIT_TEST_API_KEY";
+    config.updateSettingsWhenIdleInterval = -1;
+    const client = new BrowserExceptionlessClient(config);
+
+    try {
+      // Act
+      await client.startup();
+
+      // Assert
+      expect(config.services.storage).toBe(storage);
+      expect(config.plugins.map((plugin) => plugin.name)).toContain("BrowserGlobalHandlerPlugin");
+    } finally {
+      await client.suspend();
+    }
+  });
+
   test("should configure documented browser plugins on first startup", async () => {
     const client = new BrowserExceptionlessClient();
 

@@ -14,12 +14,14 @@ export class NodeExceptionlessClient extends ExceptionlessClient {
     const config = this.config;
 
     if (!this._initialized) {
-      try {
-        const storage = new LocalStorage(undefined, new LocalStoragePolyfill(process.cwd() + "/.exceptionless"));
-        config.useLocalStorage = () => storage;
-        config.services.storage = storage;
-      } catch (ex) {
-        this.config.services.log.info(`Error configuring localStorage polyfill: ${ex instanceof Error ? ex.message : ex + ""}`);
+      if (this.hasDefaultStorage) {
+        try {
+          const storage = new LocalStorage(undefined, new LocalStoragePolyfill(process.cwd() + "/.exceptionless"));
+          config.useLocalStorage = () => storage;
+          config.services.storage = storage;
+        } catch (ex) {
+          this.config.services.log.info(`Error configuring localStorage polyfill: ${ex instanceof Error ? ex.message : ex + ""}`);
+        }
       }
 
       config.addPlugin(new NodeEnvironmentInfoPlugin());

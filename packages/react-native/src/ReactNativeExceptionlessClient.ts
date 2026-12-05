@@ -13,7 +13,9 @@ export class ReactNativeExceptionlessClient extends ExceptionlessClient {
     const config = this.config;
 
     if (!this._initialized) {
-      this.configureStorage(config);
+      if (this.hasDefaultStorage) {
+        this.configureStorage(config);
+      }
 
       if (Platform.OS === "ios") {
         config.addPlugin(new NativeCrashPlugin());

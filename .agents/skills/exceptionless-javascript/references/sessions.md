@@ -28,7 +28,7 @@ await Exceptionless.startup((config) => {
 
 Session lifetime in the browser and React Native:
 
-- `startup()` sends a session start once. Resuming after a hidden tab continues the same session (and its heartbeats) unless the client was suspended for more than 5 minutes, after which the server has closed the session and a new one starts. Overlapping startups share the automatic session start. If a plugin cancels it, a later startup can retry.
+- `startup()` sends a session start once. Resuming after a hidden tab continues the same session (and its heartbeats) unless the client was suspended for more than 5 minutes, after which the server has closed the session and a new one starts. Overlapping startups share the automatic session start. If a plugin cancels it, a later startup can retry. Ending a session during its start lets a subsequent resume start a fresh session after the pending start settles.
 - The browser ends the session on `pagehide` and starts a new one if the page is restored from the back/forward cache. React Native ends it when the app goes to the background and starts a new one when it becomes active.
 
 Disable heartbeat traffic while still using session events:
