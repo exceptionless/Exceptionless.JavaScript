@@ -133,7 +133,7 @@ export class DefaultEventQueue implements IEventQueue {
       }
 
       // Send batches until the queue is empty or a submission fails. Events enqueued while sending are picked up too.
-      let batchSize = Math.max(1, this.config.submissionBatchSize);
+      let batchSize = Math.max(1, this.config.submissionBatchSize) || 1;
       while (this._queue.length > 0 && this.config.enabled && this.config.isValid && !this.isQueueProcessingSuspended()) {
         const storage = this.config.services.storage;
         const batch =

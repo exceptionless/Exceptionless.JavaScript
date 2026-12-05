@@ -13,7 +13,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
   protected readonly RequestTimeout: number = 30000;
   /** Browsers reject keepalive requests once the in-flight keepalive bodies exceed 64 KiB, so stay under it. */
   protected readonly KeepAliveBodyLimit: number = 60000;
-  private _keepAliveBytesInFlight = 0;
+  private static _keepAliveBytesInFlight = 0;
 
   public constructor(
     protected config: Configuration,
@@ -85,7 +85,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
     const keepAliveBytes = this.getKeepAliveBytes(options.body);
     if (keepAliveBytes > 0) {
       requestOptions.keepalive = true;
-      this._keepAliveBytesInFlight += keepAliveBytes;
+      DefaultSubmissionClient._keepAliveBytesInFlight += keepAliveBytes;
     }
 
     const controller = typeof AbortController === "function" ? new AbortController() : undefined;
@@ -112,7 +112,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
       throw ex;
     } finally {
       clearTimeout(timeoutId);
-      this._keepAliveBytesInFlight -= keepAliveBytes;
+      DefaultSubmissionClient._keepAliveBytesInFlight -= keepAliveBytes;
     }
   }
 
@@ -146,7 +146,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
       bytes = new TextEncoder().encode(body).length;
     }
 
-    return this._keepAliveBytesInFlight + bytes <= this.KeepAliveBodyLimit ? bytes : 0;
+    return DefaultSubmissionClient._keepAliveBytesInFlight + bytes <= this.KeepAliveBodyLimit ? bytes : 0;
   }
 
   private isHeaders(headers: HeadersInit | undefined): headers is Record<string, string> {
