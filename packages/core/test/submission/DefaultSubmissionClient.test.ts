@@ -131,6 +131,15 @@ describe("DefaultSubmissionClient", () => {
     expect(lastRequest().init.keepalive).toBe(true);
   });
 
+  test("sends session heartbeats with keepalive so a session end on page hide is delivered", async () => {
+    respond(200);
+    const client = new DefaultSubmissionClient(config, fetchMock);
+
+    await client.submitHeartbeat("session-id", true);
+
+    expect(lastRequest().init.keepalive).toBe(true);
+  });
+
   test("sends large submissions without keepalive", async () => {
     const client = new DefaultSubmissionClient(config, fetchMock);
 

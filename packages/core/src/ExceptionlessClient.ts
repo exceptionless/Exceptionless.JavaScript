@@ -1,4 +1,4 @@
-import { Configuration } from "./configuration/Configuration.js";
+import { Configuration, initialStorage } from "./configuration/Configuration.js";
 import { SettingsManager } from "./configuration/SettingsManager.js";
 import { EventBuilder } from "./EventBuilder.js";
 import { Event, KnownEventDataKeys, LogLevel } from "./models/Event.js";
@@ -12,23 +12,46 @@ import { allowProcessToExitWithoutWaitingForTimerOrInterval } from "./Utils.js";
 export class ExceptionlessClient {
   private _intervalId: ReturnType<typeof setInterval> | undefined;
   private _timeoutId: ReturnType<typeof setTimeout> | undefined;
+  private _sessionActive = false;
+  private _sessionGeneration = 0;
+  private _startingSession: { generation: number; promise: Promise<EventPluginContext> } | undefined;
+  private _suspendedAt: number | undefined;
+  /** The server closes sessions that have had no activity for this long. */
+  private readonly SESSION_INACTIVE_PERIOD = 5 * 60 * 1000;
   protected _initialized = false;
 
   public constructor(public config: Configuration = new Configuration()) {}
 
-  /** Resume background submission, resume any timers. */
-  public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
-    if (configurationOrApiKey && !this._initialized) {
-      this._initialized = true;
+  protected get hasDefaultStorage(): boolean {
+    return this.config.services.storage === this.config[initialStorage];
+  }
 
+  /**
+   * Starts the client, or resumes background submission and timers after `suspend()`.
+   * The first call that leaves the client with a valid API key configures it; later calls only resume it.
+   * A storage provider supplied before startup is preserved.
+   */
+  public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
+    const startingUp = !this._initialized;
+    const generation = this._sessionGeneration;
+    if (startingUp) {
       if (typeof configurationOrApiKey === "string") {
         this.config.apiKey = configurationOrApiKey;
-      } else {
+      } else if (configurationOrApiKey) {
         configurationOrApiKey(this.config);
       }
 
+      if (!this.config.isValid) {
+        // Stay uninitialized so a later startup() call can still configure the client.
+        this.config.services.log.warn("Exceptionless is not configured and will not process events.");
+        return;
+      }
+
+      this._initialized = true;
       this.config.services.queue.onEventsPosted(() => Promise.resolve(this.updateSettingsTimer()));
       await SettingsManager.applySavedServerSettings(this.config);
+    } else if (configurationOrApiKey) {
+      this.config.services.log.warn("Exceptionless has already been started; the configuration passed to startup() was ignored.");
     }
 
     if (!this.config.isValid) {
@@ -36,7 +59,7 @@ export class ExceptionlessClient {
       return;
     }
 
-    this.updateSettingsTimer(!!configurationOrApiKey);
+    this.updateSettingsTimer(startingUp);
     await EventPluginManager.startup(new PluginContext(this));
 
     const { queue } = this.config.services;
@@ -46,13 +69,41 @@ export class ExceptionlessClient {
       await queue.process();
     }
 
-    if (this.config.sessionsEnabled) {
-      await this.submitSessionStart();
+    if (generation !== this._sessionGeneration) {
+      return;
+    }
+
+    // Resuming (for example, when a hidden tab becomes visible) continues the current session unless the
+    // server will already have closed it for inactivity.
+    const suspendedAt = this._suspendedAt;
+    this._suspendedAt = undefined;
+    const sessionExpired = suspendedAt !== undefined && Date.now() - suspendedAt > this.SESSION_INACTIVE_PERIOD;
+    if (sessionExpired) {
+      this._sessionActive = false;
+    }
+
+    if (this.config.sessionsEnabled && !this._sessionActive) {
+      if (this._startingSession && this._startingSession.generation !== generation) {
+        // Let the closed session finish its plugin pipeline before another start can assign a fresh ID.
+        await this._startingSession.promise;
+        if (this._sessionGeneration !== generation || !this.config.sessionsEnabled || this._sessionActive) {
+          return;
+        }
+      }
+
+      this._startingSession ??= {
+        generation,
+        promise: this.submitSessionStart().finally(() => {
+          this._startingSession = undefined;
+        })
+      };
+      await this._startingSession.promise;
     }
   }
 
   /** Submit events, pause any timers and go into low power mode. */
   public async suspend(): Promise<void> {
+    this._suspendedAt ??= Date.now();
     await EventPluginManager.suspend(new PluginContext(this));
     const { queue } = this.config.services;
     await queue.suspend();
@@ -172,13 +223,24 @@ export class ExceptionlessClient {
     return this.createEvent().setType("session");
   }
 
-  public submitSessionStart(): Promise<EventPluginContext> {
-    return this.createSessionStart().submit();
+  public async submitSessionStart(): Promise<EventPluginContext> {
+    const generation = this._sessionGeneration;
+    const context = await this.createSessionStart().submit();
+    if (!context.cancelled && generation === this._sessionGeneration) {
+      this._sessionActive = true;
+    }
+
+    return context;
   }
 
   public async submitSessionEnd(sessionIdOrUserId?: string): Promise<void> {
     const { currentSessionIdentifier, enabled, isValid, services } = this.config;
     const sessionId = sessionIdOrUserId || currentSessionIdentifier;
+    if (!sessionIdOrUserId || sessionIdOrUserId === currentSessionIdentifier) {
+      this._sessionGeneration++;
+      this._sessionActive = false;
+    }
+
     if (sessionId && enabled && isValid) {
       services.log.info(`Submitting session end: ${sessionId}`);
       await services.submissionClient.submitHeartbeat(sessionId, true);

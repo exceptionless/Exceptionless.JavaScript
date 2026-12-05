@@ -43,13 +43,13 @@ export class ReactNativeLifeCyclePlugin implements IEventPlugin {
   }
 
   private setupWebListeners(): void {
-    const handleBeforeUnload = () => {
+    const handlePageHide = () => {
       if (this._client?.config.sessionsEnabled) {
         void this._client?.submitSessionEnd();
       }
       void this._client?.suspend();
     };
-    globalThis.addEventListener("beforeunload", handleBeforeUnload);
+    globalThis.addEventListener("pagehide", handlePageHide);
 
     if (typeof document !== "undefined") {
       const handleVisibilityChange = () => {

@@ -29,6 +29,8 @@ await Exceptionless.startup((config) => {
 });
 ```
 
+Browser, Node, and React Native startup preserve a storage provider assigned to `config.services.storage` before startup. Set `config.usePersistedQueueStorage = true` to use that provider for queued events.
+
 ## Privacy
 
 For deeper guidance on PII removal, read [data-exclusions.md](data-exclusions.md).

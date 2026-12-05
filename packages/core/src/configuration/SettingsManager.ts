@@ -9,7 +9,7 @@ export class ServerSettings {
 
 export class SettingsManager {
   private static readonly SettingsKey: string = "settings";
-  private static _isUpdatingSettings = false;
+  private static readonly _updatingConfigurations = new WeakSet<Configuration>();
 
   public static async applySavedServerSettings(config: Configuration): Promise<void> {
     if (!config?.isValid) {
@@ -23,11 +23,11 @@ export class SettingsManager {
   }
 
   public static async updateSettings(config: Configuration): Promise<void> {
-    if (!config?.enabled || this._isUpdatingSettings) {
+    if (!config?.enabled || this._updatingConfigurations.has(config)) {
       return;
     }
 
-    this._isUpdatingSettings = true;
+    this._updatingConfigurations.add(config);
     const { log, storage, submissionClient } = config.services;
 
     try {
@@ -58,7 +58,7 @@ export class SettingsManager {
     } catch (ex) {
       log.error(`Error updating settings: ${ex instanceof Error ? ex.message : ex + ""}`);
     } finally {
-      this._isUpdatingSettings = false;
+      this._updatingConfigurations.delete(config);
     }
   }
 

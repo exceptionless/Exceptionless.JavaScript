@@ -83,7 +83,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
 
     // keepalive lets a submission started while the page is being hidden or unloaded finish after the page is gone.
     const keepAliveBytes = this.getKeepAliveBytes(options.body);
-    if (keepAliveBytes > 0) {
+    if (keepAliveBytes !== undefined) {
       requestOptions.keepalive = true;
       DefaultSubmissionClient._keepAliveBytesInFlight += keepAliveBytes;
     }
@@ -112,7 +112,7 @@ export class DefaultSubmissionClient implements ISubmissionClient {
       throw ex;
     } finally {
       clearTimeout(timeoutId);
-      DefaultSubmissionClient._keepAliveBytesInFlight -= keepAliveBytes;
+      DefaultSubmissionClient._keepAliveBytesInFlight -= keepAliveBytes ?? 0;
     }
   }
 
@@ -130,8 +130,10 @@ export class DefaultSubmissionClient implements ISubmissionClient {
     }
   }
 
-  private getKeepAliveBytes(body: string | undefined): number {
+  /** Returns the body size to reserve from the keepalive budget, or undefined when the request can't use keepalive. */
+  private getKeepAliveBytes(body: string | undefined): number | undefined {
     if (!body) {
+      // Requests without a body (session heartbeats and ends) don't count against the budget.
       return 0;
     }
 
@@ -140,13 +142,13 @@ export class DefaultSubmissionClient implements ISubmissionClient {
     let bytes = maxBytes;
     if (maxBytes > this.KeepAliveBodyLimit) {
       if (typeof TextEncoder !== "function" || body.length > this.KeepAliveBodyLimit) {
-        return 0;
+        return undefined;
       }
 
       bytes = new TextEncoder().encode(body).length;
     }
 
-    return DefaultSubmissionClient._keepAliveBytesInFlight + bytes <= this.KeepAliveBodyLimit ? bytes : 0;
+    return DefaultSubmissionClient._keepAliveBytesInFlight + bytes <= this.KeepAliveBodyLimit ? bytes : undefined;
   }
 
   private isHeaders(headers: HeadersInit | undefined): headers is Record<string, string> {
