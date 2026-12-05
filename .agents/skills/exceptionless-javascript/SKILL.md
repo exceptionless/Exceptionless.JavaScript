@@ -15,7 +15,8 @@ Read only the references needed for the request. Start with the runtime for setu
 
 - `@exceptionless/core`: [references/client-core.md](references/client-core.md)
 - `@exceptionless/browser`: [references/client-browser.md](references/client-browser.md)
-- `@exceptionless/node`, Express, Next.js server, and SvelteKit server: [references/client-node.md](references/client-node.md)
+- `@exceptionless/node`, Express, and Next.js server: [references/client-node.md](references/client-node.md)
+- SvelteKit client and server: [references/client-sveltekit.md](references/client-sveltekit.md)
 - `@exceptionless/react`: [references/client-react.md](references/client-react.md)
 - `@exceptionless/react-native` and Expo: [references/client-react-native.md](references/client-react-native.md)
 - `@exceptionless/vue`: [references/client-vue.md](references/client-vue.md)

@@ -8,10 +8,18 @@ Exceptionless.startup((c) => {
   c.defaultTags.push("Example", "svelte-kit", "client");
 });
 
-/** @type {import('@sveltejs/kit').HandleClientError} */
-export async function handleError({ error, event, message, status }) {
-  console.warn({ error, event, message, source: "client error handler", status });
-  await Exceptionless.createException(toError(error ?? message))
-    .setProperty("status", status)
-    .submit();
-}
+/** @type {import("@sveltejs/kit/hooks").HandleClientError} */
+export const handleError = async ({ error, event, kind }) => {
+  console.warn({ error, event, kind, source: "client error handler" });
+  try {
+    const builder =
+      kind === "unknown" ? Exceptionless.createUnhandledException(toError(error), "sveltekit.client") : Exceptionless.createException(toError(error.message));
+    builder.setProperty("sveltekit.kind", kind);
+    if (kind !== "unknown") {
+      builder.setProperty("status", error.status);
+    }
+    await builder.submit();
+  } catch (submissionError) {
+    console.error("Exceptionless failed to report the client error", submissionError);
+  }
+};
