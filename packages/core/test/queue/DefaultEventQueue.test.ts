@@ -323,6 +323,26 @@ describe("DefaultEventQueue submission", () => {
     expect(client.submissions.map((batch) => batch.length)).toEqual([2, 2, 1]);
   });
 
+  test("processes queued events when the configured batch size is NaN", async () => {
+    // Arrange
+    config.submissionBatchSize = Number.NaN;
+    await config.services.queue.enqueue(createEvent("event-0001"));
+    // Bound a regression so that an empty-batch loop fails the assertion instead of hanging the worker.
+    let validityChecks = 0;
+    const loopGuard = vi.spyOn(config, "isValid", "get").mockImplementation(() => ++validityChecks <= 10);
+
+    // Act
+    try {
+      await config.services.queue.process();
+    } finally {
+      loopGuard.mockRestore();
+    }
+
+    // Assert
+    expect(client.submittedReferenceIds).toEqual(["event-0001"]);
+    expect(await storedQueueKeys()).toHaveLength(0);
+  });
+
   test("retries a too-large batch in smaller batches without changing the configured batch size", async () => {
     config.submissionBatchSize = 4;
     useClient([413]);

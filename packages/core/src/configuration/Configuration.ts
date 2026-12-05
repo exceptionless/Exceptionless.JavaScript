@@ -61,6 +61,7 @@ export class Configuration {
 
   /**
    * Maximum number of events that should be sent to the server together in a batch. (Defaults to 50)
+   * A NaN value sends one event per batch.
    */
   public submissionBatchSize = 50;
 

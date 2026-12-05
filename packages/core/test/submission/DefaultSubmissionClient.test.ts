@@ -153,7 +153,8 @@ describe("DefaultSubmissionClient", () => {
     expect(lastRequest().init.keepalive).toBeUndefined();
   });
 
-  test("keeps concurrent keepalive submissions under the browser limit", async () => {
+  test.each([false, true])("shares and releases the keepalive budget (separate clients: %s)", async (separateClients) => {
+    // Arrange
     let release: () => void = () => {};
     fetchMock.mockImplementationOnce(
       () =>
@@ -167,15 +168,17 @@ describe("DefaultSubmissionClient", () => {
         })
     );
     const client = new DefaultSubmissionClient(config, fetchMock);
+    const otherClient = separateClients ? new DefaultSubmissionClient(config, fetchMock) : client;
     const message = "x".repeat(12000);
 
+    // Act
     const first = client.submitEvents([
       {
         type: "log",
         message
       }
     ]);
-    const second = client.submitEvents([
+    const second = otherClient.submitEvents([
       {
         type: "log",
         message
@@ -184,13 +187,14 @@ describe("DefaultSubmissionClient", () => {
     await second;
     release();
     await first;
-    await client.submitEvents([
+    await otherClient.submitEvents([
       {
         type: "log",
         message
       }
     ]);
 
+    // Assert
     expect(fetchMock.mock.calls.map(([, init]) => init.keepalive)).toEqual([true, undefined, true]);
   });
 });
