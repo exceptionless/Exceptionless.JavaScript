@@ -2,7 +2,7 @@
 
 The browser and Node SDKs report errors from SvelteKit's client and server `handleError` hooks. SvelteKit 3 passes the error category as `kind`. The example reports unexpected exceptions as unhandled and includes the HTTP status on reports for expected errors.
 
-From the repository root, use Node.js 22.17 or later. Install the dependencies and build the local SDK workspaces before starting the example.
+From the repository root, install the dependencies, build the local SDK workspaces, and start the example.
 
 ```sh
 npm ci

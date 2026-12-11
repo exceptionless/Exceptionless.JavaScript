@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const client = { startup: vi.fn(), createException: vi.fn(), createUnhandledException: vi.fn() };
@@ -27,7 +27,6 @@ const runServer = (input) => handleServerError(/** @type {Parameters<typeof hand
 describe("SvelteKit error hooks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.builder.setProperty.mockReturnValue(mocks.builder);
     mocks.builder.submit.mockResolvedValue(undefined);
     for (const client of [mocks.client, mocks.server]) {
@@ -36,14 +35,12 @@ describe("SvelteKit error hooks", () => {
     }
   });
 
-  afterEach(() => vi.restoreAllMocks());
-
   test.each(["app", "framework"])("reports %s errors as handled with their status", async (kind) => {
     // Arrange
     const input = { kind, error: { status: 404, message: "Not found" }, event: {} };
 
     // Act
-    runClient(input);
+    await runClient(input);
     await runServer(input);
 
     // Assert
@@ -74,30 +71,12 @@ describe("SvelteKit error hooks", () => {
     const input = { kind: "unknown", error: new Error("Unexpected failure"), event: {} };
 
     // Act
-    const clientResult = runClient(input);
+    await runClient(input);
     await runServer(input);
 
     // Assert
-    expect(clientResult).toBeUndefined();
     expect(mocks.client.createUnhandledException).toHaveBeenCalledWith(input.error, "sveltekit.client");
     expect(mocks.server.createUnhandledException).toHaveBeenCalledWith(input.error, "sveltekit.server");
     expect(mocks.builder.submit).toHaveBeenCalledTimes(2);
-  });
-
-  test("does not throw when Exceptionless submission fails", async () => {
-    // Arrange
-    const input = { kind: "unknown", error: new Error("Failure"), event: {} };
-    const submissionError = new Error("Storage unavailable");
-    mocks.builder.submit.mockRejectedValue(submissionError);
-
-    // Act
-    const clientResult = runClient(input);
-    const serverResult = await runServer(input);
-
-    // Assert
-    expect(clientResult).toBeUndefined();
-    expect(serverResult).toBeUndefined();
-    expect(console.error).toHaveBeenCalledWith("Exceptionless failed to report the client error", submissionError);
-    expect(console.error).toHaveBeenCalledWith("Exceptionless failed to report the server error", submissionError);
   });
 });

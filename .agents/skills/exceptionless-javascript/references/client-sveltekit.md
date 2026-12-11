@@ -4,7 +4,7 @@ Use the browser client in `hooks.client.js` and the Node client in `hooks.server
 
 SvelteKit 3 invokes `handleError` for application, framework, validation, and unknown errors. The example reports all of them to Exceptionless: `unknown` errors use `createUnhandledException`, while the expected categories use `createException` with their HTTP status. The SDK marks unhandled errors in the client-side event context and adds the submission method to event data; the context flag itself is not serialized. Validation issues are not sent by the example. Check your data-exclusion and privacy requirements before adding request details or custom error data.
 
-The client and server hook types are exported by `@sveltejs/kit/hooks`. The client hook returns synchronously so SvelteKit can render its error boundary without experimental async compilation. The server hook awaits enqueueing. Both handle submission failures and let SvelteKit render its default error response.
+The client and server hook types are exported by `@sveltejs/kit/hooks`. Both hooks await enqueueing and leave the error response to SvelteKit. The Vite plugin enables `compilerOptions.experimental.async` so SvelteKit can await the hooks during rendering.
 
 SvelteKit does not pass an error already handled on the server to the client hook again. The SDK also installs global browser error and rejection handlers on startup; errors outside SvelteKit can reach those handlers. Avoid reporting the same error manually in multiple places.
 
