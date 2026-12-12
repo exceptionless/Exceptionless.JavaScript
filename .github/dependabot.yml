@@ -7,6 +7,28 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # Dependencies used only by the example apps, so a framework bump that
+      # breaks an example can't hold up SDK dependency updates. Dependencies
+      # shared with the SDK packages (react, react-native, typescript, ...)
+      # stay in npm-dependencies. The first matching group wins.
+      example-dependencies:
+        patterns:
+          - "@expo/*"
+          - "expo"
+          - "expo-*"
+          - "@react-native/*"
+          - "react-native-*"
+          - "@sveltejs/*"
+          - "svelte"
+          - "svelte-*"
+          - "@testing-library/*"
+          - "@vitejs/*"
+          - "vite"
+          - "@vue/*"
+          - "vue"
+          - "express"
+          - "jquery"
+          - "next"
       npm-dependencies:
         patterns:
           - "*"
