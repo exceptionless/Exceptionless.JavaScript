@@ -8,10 +8,14 @@ Exceptionless.startup((c) => {
   c.defaultTags.push("Example", "svelte-kit", "client");
 });
 
-/** @type {import('@sveltejs/kit').HandleClientError} */
-export async function handleError({ error, event, message, status }) {
-  console.warn({ error, event, message, source: "client error handler", status });
-  await Exceptionless.createException(toError(error ?? message))
-    .setProperty("status", status)
-    .submit();
+/** @type {import("@sveltejs/kit/hooks").HandleClientError} */
+export async function handleError({ error, kind }) {
+  const builder =
+    kind === "unknown" ? Exceptionless.createUnhandledException(toError(error), "sveltekit.client") : Exceptionless.createException(toError(error.message));
+
+  if (kind !== "unknown") {
+    builder.setProperty("status", error.status);
+  }
+
+  await builder.submit();
 }

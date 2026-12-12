@@ -106,6 +106,13 @@ export default defineConfig({
           root: "example/nextjs",
           environment: "node"
         }
+      },
+      {
+        test: {
+          name: "svelte-kit-example",
+          root: "example/svelte-kit",
+          environment: "node"
+        }
       }
     ]
   }
