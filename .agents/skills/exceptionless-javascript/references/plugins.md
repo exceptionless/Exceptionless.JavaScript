@@ -55,7 +55,7 @@ await Exceptionless.startup((config) => {
 
 - Lower `priority` values run earlier.
 - Setting `context.cancelled = true` stops later plugins and prevents submission.
-- Plugin errors are caught by `EventPluginManager`; the event is cancelled to avoid sending partially processed data.
+- Plugin errors are caught by `EventPluginManager`, logged with the plugin name and error message, and the event continues through the remaining plugins. A throwing plugin does not cancel the event; set `context.cancelled = true` to drop it. A failing `startup` or `suspend` is logged the same way and does not stop other plugins.
 - Keep plugins small. Prefer plugins for cross-cutting enrichment or filtering, not business logic.
 - Be careful adding user, request, headers, cookies, query, or body data. Read [data-exclusions.md](data-exclusions.md) first.
 

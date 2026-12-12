@@ -56,6 +56,12 @@ describe("EventExclusionPlugin", () => {
     test("[info] Test (source min level: debug)", async () => expect(await run("Test", "info", "@@log:Test", "debug")).toBe(false));
     test("[trace] Test (global min level: debug)", async () => expect(await run("Test", "trace", "@@log:*", "debug")).toBe(true));
     test("[warn] Test (global min level: debug)", async () => expect(await run("Test", "warn", "@@log:*", "debug")).toBe(false));
+    test("<null> (global min level: Off)", async () => expect(await run(undefined, null, "@@log:*", "Off")).toBe(true));
+    test("Test (global min level: Off)", async () => expect(await run("Test", null, "@@log:*", "Off")).toBe(true));
+    test("Test (source min level: Off)", async () => expect(await run("Test", null, "@@log:Test", "Off")).toBe(true));
+    test("Test (source min level: false)", async () => expect(await run("Test", null, "@@log:Test", "false")).toBe(true));
+    test("Other (source min level: Off)", async () => expect(await run("Other", null, "@@log:Test", "Off")).toBe(false));
+    test("Test (global min level: fatal)", async () => expect(await run("Test", null, "@@log:*", "fatal")).toBe(false));
   });
 
   describe("should exclude log levels with info default", () => {
@@ -207,7 +213,32 @@ describe("EventExclusionPlugin", () => {
     test("404=<empty> off", async () => expect(await run("404", "", "@@404:", "false")).toBe(true));
   });
 
-  describe("should exclude exception type", () => {
+  describe.each([
+    {
+      key: KnownEventDataKeys.Error,
+      error: {
+        type: "ReferenceError",
+        message: "This is a test",
+        stack_trace: [],
+        inner: {
+          type: "TypeError",
+          message: "Inner"
+        }
+      }
+    },
+    {
+      key: KnownEventDataKeys.SimpleError,
+      error: {
+        type: "ReferenceError",
+        message: "This is a test",
+        stack_trace: "",
+        inner: {
+          type: "TypeError",
+          message: "Inner"
+        }
+      }
+    }
+  ])("should exclude exception type from $key", ({ key, error }) => {
     const run = async (settingKey: string | null | undefined): Promise<boolean> => {
       const client = new ExceptionlessClient();
 
@@ -220,11 +251,7 @@ describe("EventExclusionPlugin", () => {
         {
           type: "error",
           data: {
-            "@error": {
-              type: "ReferenceError",
-              message: "This is a test",
-              stack_trace: []
-            }
+            [key]: error
           }
         },
         new EventContext()
@@ -240,5 +267,6 @@ describe("EventExclusionPlugin", () => {
     test("@@error:ReferenceError", async () => expect(await run("@@error:ReferenceError")).toBe(true));
     test("@@error:*Error", async () => expect(await run("@@error:*Error")).toBe(true));
     test("@@error:*", async () => expect(await run("@@error:*")).toBe(true));
+    test("@@error:TypeError (inner)", async () => expect(await run("@@error:TypeError")).toBe(true));
   });
 });
