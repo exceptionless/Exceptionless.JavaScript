@@ -17,12 +17,11 @@ export class ConsoleLog implements ILog {
     this.log("error", message);
   }
 
-  private log(level: keyof Console, message: string) {
+  private log(level: "debug" | "info" | "warn" | "error", message: string) {
     if (console) {
       const msg = `Exceptionless:${new Date().toISOString()} [${level}] ${message}`;
-      const logFn = console[level] as (msg: string) => void;
-      if (logFn) {
-        logFn(msg);
+      if (console[level]) {
+        console[level](msg);
       } else if (console["log"]) {
         console["log"](msg);
       }
