@@ -41,7 +41,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@types/react": "^19.2.18",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.5",
     "esbuild": "^0.28.2"
   },
