@@ -85,7 +85,7 @@ describe("TestSubmissionClient", () => {
       method: "POST",
       body: JSON.stringify(description)
     });
-    expect(apiFetchMock.mock.calls[1][0]).toBe(`${config.serverUrl}/api/v2/projects/config?v=0`);
+    expect(apiFetchMock.mock.calls[1][0]).toBe(`${config.configServerUrl}/api/v2/projects/config?v=0`);
     expect(apiFetchMock.mock.calls[1][1]).toEqual({
       method: "GET"
     });
@@ -113,7 +113,7 @@ describe("TestSubmissionClient", () => {
     const client = new TestSubmissionClient(config, apiFetchMock);
     await client.getSettings(0);
     expect(apiFetchMock).toHaveBeenCalledTimes(1);
-    expect(apiFetchMock.mock.calls[0][0]).toBe(`${config.serverUrl}/api/v2/projects/config?v=0`);
+    expect(apiFetchMock.mock.calls[0][0]).toBe(`${config.configServerUrl}/api/v2/projects/config?v=0`);
     expect(apiFetchMock.mock.calls[0][1]).toEqual({
       method: "GET"
     });
