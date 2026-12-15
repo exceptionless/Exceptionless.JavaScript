@@ -20,16 +20,12 @@ import { IStorage } from "../storage/IStorage.js";
 import { LocalStorage } from "../storage/LocalStorage.js";
 import { ServerSettings } from "../configuration/SettingsManager.js";
 
-export const initialStorage = Symbol("initialStorage");
-
 export class Configuration {
-  public readonly [initialStorage] = new InMemoryStorage();
-
   constructor() {
     this.services = {
       lastReferenceIdManager: new DefaultLastReferenceIdManager(),
       log: new NullLog(),
-      storage: this[initialStorage],
+      storage: new InMemoryStorage(),
       queue: new DefaultEventQueue(this),
       submissionClient: new DefaultSubmissionClient(this)
     };
@@ -61,7 +57,6 @@ export class Configuration {
 
   /**
    * Maximum number of events that should be sent to the server together in a batch. (Defaults to 50)
-   * A NaN value sends one event per batch.
    */
   public submissionBatchSize = 50;
 

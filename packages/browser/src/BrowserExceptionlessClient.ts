@@ -11,9 +11,7 @@ export class BrowserExceptionlessClient extends ExceptionlessClient {
   public async startup(configurationOrApiKey?: ((config: Configuration) => void) | string): Promise<void> {
     const config = this.config;
     if (!this._initialized) {
-      if (this.hasDefaultStorage) {
-        config.useLocalStorage();
-      }
+      config.useLocalStorage();
 
       config.addPlugin(new BrowserGlobalHandlerPlugin());
       config.addPlugin(new BrowserIgnoreExtensionErrorsPlugin());
