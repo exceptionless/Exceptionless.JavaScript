@@ -10,9 +10,9 @@
   "dependencies": {
     "@exceptionless/browser": "3.0.0-dev",
     "@exceptionless/node": "3.0.0-dev",
-    "next": "^16.5.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "next": "^16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "type": "module",
   "publishConfig": {
