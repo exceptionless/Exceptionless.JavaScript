@@ -41,7 +41,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@types/angular": "^1.8.9",
+    "@types/angular": "^1.8.10",
     "esbuild": "^0.28.2"
   },
   "dependencies": {
